@@ -1,0 +1,227 @@
+{{define "start"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="site">
+  <a class="mark" href="/">Moth</a>
+  <p class="tag">Follows a dark Tampa streetlight until the lamp is actually on.</p>
+</header>
+<main>
+{{end}}
+
+{{define "end"}}
+</main>
+<footer>
+  <p>Replies are meant for {{.Inbox}}. Moth prepares the report and a person submits it. The agency forms use reCAPTCHA, and Moth does not post them.</p>
+</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
+{{end}}
+
+{{define "home"}}
+{{template "start" .}}
+<section class="lede">
+  <h1>Report a streetlight that is out.</h1>
+  <p>Take a photo, keep the location, and Moth will look up who owns the pole: Tampa Electric, the City of Tampa, Hillsborough County, or FDOT. You get a packet you can paste into the right form. Moth then watches the inbox until someone says it is fixed, and checks a second photo.</p>
+</section>
+{{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}
+<div class="split">
+  <form class="card" action="/cases" method="post" enctype="multipart/form-data">
+    <h2>New report</h2>
+    <label>Photo of the dark light
+      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>
+    </label>
+    <div class="row">
+      <button type="button" id="use-location" class="ghost">Use this location</button>
+      <p id="geo-status" class="hint">Or type the coordinates. A JPEG with GPS fills them in on its own.</p>
+    </div>
+    <div class="pair">
+      <label>Latitude
+        <input id="lat" name="lat" inputmode="decimal" placeholder="28.054591" autocomplete="off">
+      </label>
+      <label>Longitude
+        <input id="lon" name="lon" inputmode="decimal" placeholder="-82.398268" autocomplete="off">
+      </label>
+    </div>
+    <p class="hint">Sample points, for a desk demo:</p>
+    <div class="samples">
+      <button type="button" class="ghost" data-lat="28.054591" data-lon="-82.398268" data-tag="">Fowler &amp; 51st, TECO</button>
+      <button type="button" class="ghost" data-lat="28.054706" data-lon="-82.409000" data-tag="FW56">City pole FW56</button>
+      <button type="button" class="ghost" data-lat="28.06911" data-lon="-82.40776" data-tag="">Fletcher, county road</button>
+    </div>
+    <label>Pole tag, if you can read one
+      <input name="pole_tag" id="pole-tag" maxlength="20" placeholder="2714845261 or FW56" autocomplete="off">
+    </label>
+    <label>Your email, optional
+      <input name="email" type="email" placeholder="you@example.com" autocomplete="email">
+    </label>
+    <p class="hint">Moth asks this address for a new photo if the agency says the job is closed.</p>
+    <button type="submit" id="submit-report">Find the owner</button>
+  </form>
+  <section>
+    <h2>Cases</h2>
+    {{if not .Cases}}
+      <p class="empty">No reports yet. A photo from the sidewalk is enough to start.</p>
+    {{else}}
+      <ul class="cases">
+        {{range .Cases}}
+        <li>
+          <a href="/cases/{{.ID}}">
+            <span class="id">{{.ID}}</span>
+            {{if .Demo}}<span class="pill demo">Demo</span>{{end}}
+            <span class="pill status-{{.Status}}">{{status .Status}}</span>
+            <strong>{{agency .Agency}}</strong>
+            <span class="where">{{fallback .LocationText "Location pending"}}</span>
+            <span class="when">{{when .UpdatedAt}}</span>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    {{end}}
+  </section>
+</div>
+{{template "end" .}}
+{{end}}
+
+{{define "case"}}
+{{template "start" .}}
+{{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}
+<article class="case">
+  <p class="kicker">
+    <a href="/">All cases</a>
+    {{if .Case.Demo}}<span class="pill demo">Demo data</span>{{end}}
+    <span class="pill status-{{.Case.Status}}">{{status .Case.Status}}</span>
+  </p>
+  <h1>{{agency .Case.Agency}}</h1>
+  <p class="reason">{{.Case.Reason}}</p>
+  {{if is .Case.Status "awaiting_rephoto"}}
+    <p class="banner">The agency says this one is closed. Send a new photo of the same pole so Moth can check the lamp.</p>
+  {{end}}
+  {{if is .Case.Status "not_fixed"}}
+    <p class="banner bad">The new photo still looks dark. A reopen note is below. Moth does not send it to the agency form.</p>
+  {{end}}
+  {{if is .Case.Status "fixed"}}
+    <p class="banner good">The new photo looks like the light is on.</p>
+  {{end}}
+
+  <div class="photos">
+    <figure>
+      <img src="/cases/{{.Case.ID}}/photos/before" alt="Original photo of the streetlight">
+      <figcaption>Original</figcaption>
+    </figure>
+    {{if .Case.PhotoAfter}}
+    <figure>
+      <img src="/cases/{{.Case.ID}}/photos/after" alt="Follow-up photo of the streetlight">
+      <figcaption>Follow-up{{if .Case.Verdict}} · {{.Case.Verdict}} {{printf "%.0f" (mul .Case.VerdictConfidence 100)}}%{{end}}</figcaption>
+    </figure>
+    {{end}}
+  </div>
+
+  <dl class="facts">
+    <div><dt>Case</dt><dd>{{.Case.ID}}</dd></div>
+    <div><dt>Coordinates</dt><dd><a href="{{.MapURL}}">{{printf "%.6f" .Case.Lat}}, {{printf "%.6f" .Case.Lon}}</a></dd></div>
+    <div><dt>Pole</dt><dd>{{fallback .Case.PoleID "none"}}</dd></div>
+    <div><dt>Request</dt><dd>{{fallback .Case.RequestNumber "not yet"}}</dd></div>
+    <div><dt>Opened</dt><dd>{{when .Case.CreatedAt}}</dd></div>
+  </dl>
+  {{if .Case.Notes}}
+  <ul class="notes">
+    {{range .Case.Notes}}<li>{{.}}</li>{{end}}
+  </ul>
+  {{end}}
+
+  {{if or (is .Case.Status "ready") (is .Case.Status "submitted")}}
+  <form class="card inline" method="post" action="/cases/{{.Case.ID}}/submitted">
+    <h2>I submitted this</h2>
+    <label>Request number from the confirmation, if you have it
+      <input name="request_number" value="{{.Case.RequestNumber}}" maxlength="40" autocomplete="off">
+    </label>
+    <button type="submit">Save request number</button>
+  </form>
+  {{end}}
+
+  <section class="packet">
+    <div class="section-head">
+      <h2>Report packet</h2>
+      <button type="button" class="ghost" data-copy="#packet-text">Copy</button>
+    </div>
+    {{if .Case.Packet.FormURL}}
+      <p><a href="{{.Case.Packet.FormURL}}">{{.Case.Packet.FormName}}</a></p>
+    {{else}}
+      <p>{{.Case.Packet.FormName}}</p>
+    {{end}}
+    <p class="hint">{{.Case.Packet.Caution}}</p>
+    <dl class="facts">
+      {{range .Case.Packet.Fields}}
+      <div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>
+      {{end}}
+    </dl>
+    <label class="copy-block">Wording and fields
+      <textarea id="packet-text" readonly rows="14">{{.PacketText}}</textarea>
+    </label>
+  </section>
+
+  {{if or (is .Case.Status "awaiting_rephoto") (is .Case.Status "not_fixed")}}
+  <form class="card" method="post" action="/cases/{{.Case.ID}}/rephoto" enctype="multipart/form-data">
+    <h2>New photo</h2>
+    <label>Photo of the same pole
+      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>
+    </label>
+    {{if .Mocks}}
+    <label>Mock verdict
+      <select name="verdict">
+        <option value="">Auto: a larger photo counts as fixed</option>
+        <option value="fixed">Force fixed</option>
+        <option value="not_fixed">Force not fixed</option>
+      </select>
+    </label>
+    <p class="hint">Mocks are on, so no vision model is called. Auto compares file size. Force a verdict when you want a specific outcome.</p>
+    {{end}}
+    <button type="submit">Check the light</button>
+  </form>
+  {{end}}
+
+  {{if .Case.Drafts}}
+  <section>
+    <h2>Drafts</h2>
+    {{range .Case.Drafts}}
+    <article class="card draft">
+      <p class="kicker">{{.Kind}} · {{when .At}} {{if .Sent}}· sent{{else}}· not sent{{end}}</p>
+      <h3>{{.Subject}}</h3>
+      {{if .To}}<p class="hint">To {{.To}}</p>{{end}}
+      {{if .Error}}<p class="banner bad">{{.Error}}</p>{{end}}
+      <pre>{{.Body}}</pre>
+    </article>
+    {{end}}
+  </section>
+  {{end}}
+
+  <section>
+    <h2>Timeline</h2>
+    <ol class="timeline">
+      {{range .Case.Events}}
+      <li>
+        <span class="when">{{when .At}}</span>
+        <strong>{{.Summary}}</strong>
+        {{if .Detail}}<p>{{.Detail}}</p>{{end}}
+      </li>
+      {{end}}
+    </ol>
+  </section>
+
+  {{if .Demo}}
+  <form class="card demo-form" method="post" action="/cases/{{.Case.ID}}/demo-mail">
+    <h2>Local demo</h2>
+    <p class="hint">Pretend the agency just emailed that this request is closed. Nothing is sent to TECO or the City.</p>
+    <button type="submit" class="ghost">Simulate a closed email</button>
+  </form>
+  {{end}}
+</article>
+{{template "end" .}}
+{{end}}

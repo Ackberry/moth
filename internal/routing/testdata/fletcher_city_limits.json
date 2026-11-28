@@ -1,0 +1,1 @@
+{"objectIdFieldName":"OBJECTID","globalIdFieldName":"GlobalID","geometryType":"esriGeometryPolygon","spatialReference":{"wkid":102100,"latestWkid":3857},"fields":[{"name":"Municipality","alias":"Municipality","type":"esriFieldTypeString","length":30}],"features":[{"attributes":{"Municipality":"Tampa"}}]}

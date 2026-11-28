@@ -1,0 +1,21 @@
+name: Tick
+
+# Wakes Moth every 15 minutes so it can poll AgentMail and nudge stale cases.
+# Repository secrets:
+#   MOTH_BASE_URL     https://<sprite>.sprites.app   (no trailing slash)
+#   MOTH_TICK_SECRET  same value as MOTH_TICK_SECRET on the Sprite
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Moth
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -X POST \
+            -H "Authorization: Bearer ${{ secrets.MOTH_TICK_SECRET }}" \
+            "${{ secrets.MOTH_BASE_URL }}/tick"

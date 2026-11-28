@@ -1,3 +1,182 @@
-# New repo
+# Moth
 
-This repo was created by a Cursor cloud agent.
+Moth follows a reported Tampa streetlight outage until the lamp is actually on.
+
+A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. The person submits the form (the agency sites use reCAPTCHA, and Moth never posts them). Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, Moth asks for a new photo and a vision model says `fixed` or `not_fixed`.
+
+## Run locally
+
+Go 1.22 or newer. No database and no API keys are required.
+
+```bash
+cp .env.example .env
+go run ./cmd/moth
+```
+
+Open http://127.0.0.1:8080. With `JEV_BASE_URL` and `OLLAMA_BASE_URL` empty, `MOTH_MOCK` stays true: pole-tag reading, the fixed/not-fixed call, and email drafts run in-process. Routing still calls the public ArcGIS layers.
+
+```bash
+go test ./...
+go build -o moth ./cmd/moth
+```
+
+Cases and photos live under `DATA_DIR` (default `./data`). That directory is the persistent disk when you run this on a Sprite.
+
+### Try the three sample points
+
+The new-report form has buttons for these. They are real inventory points recorded on 28 Nov 2026:
+
+| Place | Coordinates | What Moth should decide |
+| --- | --- | --- |
+| Fowler Ave and 51st | 28.054591, -82.398268 | TECO legacy grid `2714845261` |
+| City pole FW56 | 28.054706, -82.409000 | Tampa Connect. The tag `FW56` is never sent to TECO |
+| E Fletcher Ave | 28.06911, -82.40776 | County road (`authrty` H), even though the point is inside the city limits |
+
+### Demo cases and a fake closed email
+
+```bash
+go run ./cmd/moth seed
+go run ./cmd/moth demo-mail -case demo-fowler
+```
+
+`seed` writes three cases labeled **Demo data**. `demo-fowler` is already several days old, so `POST /tick` will draft a follow-up for it. The case page also has **Simulate a closed email** while `MOTH_DEMO=true`. That only writes into the local case. It does not contact an agency.
+
+Set `MOTH_DEMO=false` before you point a public URL at this process if you do not want that button.
+
+## How a case moves
+
+1. **Packet ready.** Photo, coordinates, agency, and the copy-paste packet are stored.
+2. **Submitted.** You file the form yourself and, if the site gives you one, save the request number on the case.
+3. **Confirmed / in progress.** Inbox mail that matches the request number, the case id, or the pole id.
+4. **Awaiting re-photo.** A closure email. Upload a new picture of the same pole.
+5. **Fixed** or **not fixed.** The not-fixed result drafts a reopen note. You send that; Moth does not.
+
+Mail is classified with phrases first (`closed`, `scheduled`, `request number`, and similar). Anything left over is a Jev choice question when Jev is configured.
+
+## Routing
+
+Search radius defaults to 40 meters (`INVENTORY_RADIUS_M`, `ROAD_RADIUS_M`).
+
+1. A 6 or 10 digit tag is a TECO `Legacy_Grid_Number`. Anything with a letter, such as `FW56`, is a City `POLEID` and is not put in a TECO `where` clause.
+2. Otherwise the nearest pole in either inventory wins.
+3. A City pole whose `MAINTAINEDBY` says TECO is routed to TECO only with a numeric legacy grid. The City tag stays off the TECO form.
+4. If neither inventory hits, the Hillsborough roadway layer field `authrty` decides: `H` county, `S` FDOT, `C` city, `X` private. A private driveway that meets a public road at the same point loses to the public road. City limits and FDOT RCI are checked as well and recorded on the case. They do not override a county road inside the city.
+
+Layers:
+
+- TECO, TrafficManagementViewer layer 21: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/TrafficManagementViewer/MapServer/21` (`Legacy_Grid_Number`)
+- City: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/StreetLightsCOT/FeatureServer/0` (`POLEID`, `MAINTAINEDBY`)
+- Roads: `https://gisdextweb1.hillsboroughcounty.org/arcgis/rest/services/Hosted/Roads_and_Transportation/FeatureServer/1/query` (`authrty`)
+- City limits: `https://arcgis.tampagov.net/arcgis/rest/services/AdministrativeArea/TampaBoundary/FeatureServer/0/query`
+- FDOT RCI layer 15: `https://gis.fdot.gov/arcgis/rest/services/RCI_Layers/FeatureServer/15/query` (sent with a browser User-Agent; the server answers 403 without one)
+
+Unit tests replay recorded responses for the three points above. They do not call the network. See `internal/routing/testdata`.
+
+## Sprite
+
+The filesystem on a Sprite is a normal ext4 disk and it survives pause and cold boot. Put `DATA_DIR` somewhere on that disk (`$HOME/moth-data` is fine). A process you started by hand does not survive a cold boot, so run Moth as a service. The Sprite URL routes to the service port.
+
+Install the CLI and sign in: [Sprites quickstart](https://docs.fly.io/sprites/quickstart).
+
+```bash
+curl -fsSL https://sprites.dev/install.sh | sh
+sprite login
+sprite create moth
+sprite use moth
+```
+
+Build a Linux binary and copy it over. The binary is static (pure Go).
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o moth ./cmd/moth
+sprite exec -s moth -- mkdir -p /home/sprite
+# sprite exec passes the binary on stdin.
+sprite exec -s moth -- tee /home/sprite/moth >/dev/null < moth
+sprite exec -s moth -- tee /home/sprite/sprite-run.sh >/dev/null < scripts/sprite-run.sh
+sprite exec -s moth -- chmod +x /home/sprite/moth /home/sprite/sprite-run.sh
+```
+
+On the Sprite, create `/home/sprite/moth.env` from `.env.example`. Set at least:
+
+```bash
+PORT=8080
+DATA_DIR=/home/sprite/moth-data
+MOTH_INBOX_EMAIL=you@your-agentmail-domain
+MOTH_PUBLIC_URL=https://<the-url-from-sprite-info>
+MOTH_MOCK=false
+MOTH_DEMO=false
+MOTH_TICK_SECRET=<long random string>
+AGENTMAIL_BASE_URL=https://api.sprites.dev/v1/gateway/<agentmail_connection_id>
+AGENTMAIL_INBOX_ID=<inbox id>
+AGENTMAIL_WEBHOOK_SECRET=whsec_...
+AGENTMAIL_VERIFY=true
+JEV_BASE_URL=https://api.sprites.dev/v1/gateway/typesafe/<connection_id>
+JEV_MODEL=jev-latest
+OLLAMA_BASE_URL=https://api.sprites.dev/v1/gateway/ollama/<connection_id>
+OLLAMA_MODEL=<a model on your Ollama Cloud account>
+```
+
+Do not put provider API keys in the Sprite. The gateway adds them. Leave a URL blank and Moth keeps the mock for that provider.
+
+Register the service. Inside the Sprite, `sprite-env` talks to the runtime. `--http-port 8080` is what the Sprite URL proxies to, and the runtime restarts the process after a cold boot:
+
+```bash
+sprite exec -s moth -- sprite-env services create moth \
+  --cmd /home/sprite/sprite-run.sh \
+  --http-port 8080
+```
+
+`sprite-run.sh` loads `moth.env` and execs the binary. Comma-separated `--env` is a poor place for URLs.
+
+Make the URL reachable by AgentMail and GitHub Actions. It is private by default.
+
+```bash
+sprite url update -s moth --auth public
+sprite info -s moth
+```
+
+Public means anyone with the URL can open the UI. Set `MOTH_TICK_SECRET`, turn webhook verification on, and set `MOTH_DEMO=false` before you do this. Docs: [Sprite networking](https://docs.fly.io/sprites/concepts/networking), [Services](https://docs.fly.io/sprites/concepts/services).
+
+### Connectors
+
+In the Fly dashboard: organization, Sprites, Connectors. Add AgentMail, TypeSafe (Jev), and Ollama. A new connector refuses every Sprite until you grant access by name, label, or the whole org.
+
+Gateway shape: `https://api.sprites.dev/v1/gateway/<provider>/<connection_id>/...`
+
+- AgentMail: `GET /v0/inboxes/{id}/threads` and `GET /v0/inboxes/{id}/threads/{thread_id}`. Moth does not call message URLs, because message ids that contain `=` are rejected. It also does not create webhooks through the gateway (that path is blocked) and it does not request attachments (blocked).
+- Jev: `POST /v1/systemone` with `TypeSafe-Danger-Zone-Images: true` for photos. Pole tags are read as a row of choice questions (System One returns a choice, not free text). Fixed / not fixed is one choice question over the before and after images.
+- Ollama: `POST /api/chat` with `"stream": false`. The gateway buffers the native stream.
+
+### AgentMail webhook
+
+In the AgentMail console, add a webhook for `message.received` aimed at:
+
+```text
+https://<sprite-host>/webhook/agentmail
+```
+
+Copy the `whsec_...` signing secret into `AGENTMAIL_WEBHOOK_SECRET`. Moth checks `svix-id`, `svix-timestamp`, and `svix-signature` over the raw body when `AGENTMAIL_VERIFY` is true (the default once a secret is set).
+
+### GitHub Actions cron
+
+`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes. Add two repository secrets:
+
+- `MOTH_BASE_URL` — the Sprite URL, no trailing slash
+- `MOTH_TICK_SECRET` — the same value as on the Sprite
+
+The tick lists recent threads, matches them to cases, and drafts a nudge when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h). If AgentMail is not configured, the nudge is stored on the case and not sent.
+
+## Configuration
+
+See `.env.example`. Everything is an environment variable. A `.env` file in the working directory is loaded only for keys that are not already set.
+
+## What is real, and what is a stand-in
+
+Real, with no key: the ArcGIS routing, the packet, the on-disk cases, the pages, keyword mail classification, webhook signature checks, and the tick schedule.
+
+Stand-ins until the connector URLs are set (`MOTH_MOCK=true`):
+
+- Jev pole-tag OCR returns nothing, so type the tag or let the map decide.
+- The photo verdict treats a larger follow-up file as `fixed` (confidence 0.9) and anything else as `not_fixed` (0.8). The re-photo form can force either verdict while mocks are on.
+- Drafts use a fixed template instead of Ollama.
+- Outbound mail is skipped unless `AGENTMAIL_BASE_URL` and `AGENTMAIL_INBOX_ID` are set. The draft still shows on the case.
