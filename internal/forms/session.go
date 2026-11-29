@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/chromedp/cdproto/network"
@@ -22,6 +23,7 @@ var errHandoff = errors.New("the reporter has control of the form")
 type Session struct {
 	ctx       context.Context
 	close     func()
+	origin    string
 	handedOff bool
 }
 
@@ -32,6 +34,10 @@ func Open(ctx context.Context, formURL string) (*Session, error) {
 }
 
 func open(ctx context.Context, formURL string, headless bool) (*Session, error) {
+	pageURL, err := url.Parse(formURL)
+	if err != nil || pageURL.Host == "" || (pageURL.Scheme != "http" && pageURL.Scheme != "https") {
+		return nil, errors.New("expected an HTTP or HTTPS form URL")
+	}
 	allocator, cancelAllocator := chromedp.NewExecAllocator(ctx,
 		chromedp.Flag("headless", headless),
 		chromedp.Flag("enable-automation", true),
@@ -66,7 +72,7 @@ func open(ctx context.Context, formURL string, headless bool) (*Session, error) 
 		closeSession()
 		return nil, fmt.Errorf("open the form: %w", err)
 	}
-	return &Session{ctx: tab, close: closeSession}, nil
+	return &Session{ctx: tab, close: closeSession, origin: pageURL.Scheme + "://" + pageURL.Host}, nil
 }
 
 // Fill puts a value into a blank, visible text control without simulating Enter.
@@ -82,6 +88,7 @@ func (s *Session) Fill(selector, value string) error {
 		if ((!textInput && !textArea) || !field.checkVisibility({visibilityProperty: true}) ||
 			field.matches(":disabled") || field.readOnly) return false;
 		if (field.value === "") {
+			if (field.maxLength >= 0 && value.length > field.maxLength) return false;
 			const prototype = textInput ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
 			Object.getOwnPropertyDescriptor(prototype, "value").set.call(field, value);
 			field.dispatchEvent(new Event("input", {bubbles: true}));
@@ -135,23 +142,32 @@ func (s *Session) Close() {
 // apply checks and acts in one browser call so selectors cannot resolve to a
 // different element between validation and the action.
 func (s *Session) apply(action, script string, args ...string) error {
-	if s.handedOff {
-		return errHandoff
-	}
-	encoded, err := json.Marshal(args)
-	if err != nil {
-		return fmt.Errorf("encode form action arguments: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, browserTimeout)
-	defer cancel()
-
-	expression := "(" + script + ")(" + string(encoded) + ")"
 	var applied bool
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expression, &applied)); err != nil {
+	if err := s.evaluate(script, &applied, args...); err != nil {
 		return fmt.Errorf("%s %q: %w", action, args[0], err)
 	}
 	if !applied {
 		return fmt.Errorf("%s %q: expected one available control of the configured type", action, args[0])
 	}
 	return nil
+}
+
+// evaluate checks the origin inside the same browser call as the operation
+// because the reporter or the page can navigate while assistance is paused.
+func (s *Session) evaluate(script string, result any, args ...string) error {
+	if s.handedOff {
+		return errHandoff
+	}
+	encoded, err := json.Marshal(append([]string{s.origin}, args...))
+	if err != nil {
+		return fmt.Errorf("encode form action arguments: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, browserTimeout)
+	defer cancel()
+
+	expression := `(([origin, ...args]) => {
+		if (location.origin !== origin) throw new Error("the browser left the expected form site");
+		return (` + script + `)(args);
+	})(` + string(encoded) + `)`
+	return chromedp.Run(ctx, chromedp.Evaluate(expression, result))
 }

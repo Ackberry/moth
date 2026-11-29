@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,7 +16,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-func TestBrowserHandoff(t *testing.T) {
+// openFixtureSession is opt-in so regular tests can run without Chrome.
+func openFixtureSession(t *testing.T, url string) (*Session, context.Context) {
+	t.Helper()
 	mode := os.Getenv("MOTH_TEST_BROWSER")
 	if mode == "" {
 		t.Skip("set MOTH_TEST_BROWSER=headed or headless to exercise Chrome")
@@ -24,6 +27,23 @@ func TestBrowserHandoff(t *testing.T) {
 		t.Fatalf("unknown MOTH_TEST_BROWSER mode %q", mode)
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	openSession := Open
+	if mode == "headless" {
+		openSession = func(ctx context.Context, url string) (*Session, error) {
+			return open(ctx, url, true)
+		}
+	}
+	s, err := openSession(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s, ctx
+}
+
+func TestBrowserHandoff(t *testing.T) {
 	var submissions atomic.Int32
 	report := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,19 +60,7 @@ func TestBrowserHandoff(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
-	openSession := Open
-	if mode == "headless" {
-		openSession = func(ctx context.Context, url string) (*Session, error) {
-			return open(ctx, url, true)
-		}
-	}
-	s, err := openSession(ctx, server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
+	s, ctx := openFixtureSession(t, server.URL)
 
 	const location = "Fowler & 51st"
 	const phone = "813-555-0100"
@@ -146,5 +154,29 @@ func TestBrowserHandoff(t *testing.T) {
 	case <-done:
 	case <-ctx.Done():
 		t.Fatal("handoff did not end when the reporter closed the form tab")
+	}
+}
+
+func TestBrowserSessionStopsAfterCrossOriginRedirect(t *testing.T) {
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<input id="location" type="text">`))
+	}))
+	t.Cleanup(destination.Close)
+	start := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
+	t.Cleanup(start.Close)
+
+	s, _ := openFixtureSession(t, start.URL)
+	if err := s.Fill("#location", "Fowler & 51st"); err == nil || !strings.Contains(err.Error(), "left the expected form site") {
+		t.Fatalf("fill after redirect returned %v", err)
+	}
+	var location string
+	if err := chromedp.Run(s.ctx, chromedp.Value("#location", &location, chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	if location != "" {
+		t.Errorf("field on the other site was filled with %q", location)
 	}
 }

@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	tecoForm  = "https://www.tampaelectric.com/forms/residential/streetlightout/"
-	tampaForm = "https://www.tampa.gov/service/street-light-out-city-limits"
-	countyURL = "https://hcfl.gov/departments/public-works"
-	fdotURL   = "https://www.fdot.gov/maintenance"
+	// TECOFormURL is the official TECO streetlight outage form.
+	TECOFormURL = "https://www.tampaelectric.com/forms/residential/streetlightout/"
+	tampaForm   = "https://www.tampa.gov/service/street-light-out-city-limits"
+	countyURL   = "https://hcfl.gov/departments/public-works"
+	fdotURL     = "https://www.fdot.gov/maintenance"
 )
 
 // Field is one value a person copies into a form.
@@ -61,7 +62,7 @@ func Build(in Input) Packet {
 	switch d.Agency {
 	case routing.AgencyTECO:
 		p.FormName = "TECO streetlight outage"
-		p.FormURL = tecoForm
+		p.FormURL = TECOFormURL
 		yesNo := "No"
 		if hasPole {
 			yesNo = "Yes"
