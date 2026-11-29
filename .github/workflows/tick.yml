@@ -1,6 +1,6 @@
 name: Tick
 
-# Wakes Moth every 15 minutes so it can poll AgentMail and nudge stale cases.
+# Wakes Moth every 15 minutes to poll AgentMail and draft stale-case follow-ups.
 # Repository secrets:
 #   MOTH_BASE_URL     https://<sprite>.sprites.app   (no trailing slash)
 #   MOTH_TICK_SECRET  same value as MOTH_TICK_SECRET on the Sprite
@@ -12,10 +12,51 @@ on:
 jobs:
   tick:
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       - name: Ping Moth
+        shell: bash
+        env:
+          MOTH_BASE_URL: ${{ secrets.MOTH_BASE_URL }}
+          MOTH_TICK_SECRET: ${{ secrets.MOTH_TICK_SECRET }}
         run: |
-          curl --fail-with-body --silent --show-error --max-time 90 \
-            -X POST \
-            -H "Authorization: Bearer ${{ secrets.MOTH_TICK_SECRET }}" \
-            "${{ secrets.MOTH_BASE_URL }}/tick"
+          : "${MOTH_BASE_URL:?Set the MOTH_BASE_URL repository secret}"
+          : "${MOTH_TICK_SECRET:?Set the MOTH_TICK_SECRET repository secret}"
+
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          if ! status=$(printf 'Authorization: Bearer %s\n' "$MOTH_TICK_SECRET" |
+              curl --silent --proto '=https' --max-time 90 --request POST \
+                --header @- --output "$body" --write-out '%{http_code}' \
+                -- "${MOTH_BASE_URL%/}/tick"); then
+            echo '::error::Could not reach Moth over HTTPS.'
+            exit 1
+          fi
+
+          case "$status" in
+            200|500) ;;
+            *)
+              echo "::error::Moth tick returned HTTP $status."
+              exit 1
+              ;;
+          esac
+
+          if ! summary=$(jq -ers --arg status "$status" '
+            def count: type == "number" and . >= 0 and . == floor;
+            if length == 1 and (.[0] |
+              (.poll_status == "completed" or .poll_status == "skipped" or .poll_status == "failed")
+              and (.polled | count) and (.ingested | count) and (.nudged | count))
+            then .[0] |
+              "Moth tick returned HTTP \($status). Poll: \(.poll_status). Polled: \(.polled). Ingested: \(.ingested). Nudges drafted: \(.nudged)."
+            else empty end
+          ' "$body" 2>/dev/null); then
+            echo "::error::HTTP $status did not include a valid Moth tick result."
+            exit 1
+          fi
+
+          printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" != 200 ]] || ! jq -e '.poll_status == "completed"' "$body" >/dev/null; then
+            echo "::error::$summary"
+            exit 1
+          fi
+          echo "$summary"
