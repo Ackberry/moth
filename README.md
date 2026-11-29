@@ -44,11 +44,13 @@ The new-report form has buttons for these. They are real inventory points record
 ### Demo cases and a fake closed email
 
 ```bash
-go run ./cmd/moth seed
-go run ./cmd/moth demo-mail -case demo-fowler
+DATA_DIR=./demo-data go run ./cmd/moth seed
+DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
 ```
 
-`seed` writes three cases labeled **Demo data**. `demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
+`seed` writes three cases labeled **Demo data**. Use the same demo `DATA_DIR` for `moth owner invite` and `moth serve` to view them. Keep this directory separate from live cases. The seed command can create a demo case with the same pole number as an existing report. An agency reply that mentions only the pole could match the seeded case.
+
+`demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
 
 The submission demo is a [simulated walkthrough](DEMO.md). A public interactive demo is tracked in [#13](https://github.com/Ackberry/moth/issues/13).
 
@@ -122,11 +124,11 @@ sprite file push -s moth ./scripts/sprite-run.sh /home/sprite/sprite-run.sh
 sprite exec -s moth -- chmod +x /home/sprite/moth /home/sprite/sprite-run.sh
 ```
 
-For the private mock deployment, create `/home/sprite/moth.env` with file mode `600`. Replace the tick secret placeholder with a locally generated random value. Turning on webhook verification with an empty signing secret rejects inbound callbacks until AgentMail is configured.
+For the private mock deployment, create `/home/sprite/moth.env` with file mode `600`. Use a dedicated demo data directory. Replace the tick secret placeholder with a locally generated random value. Turning on webhook verification with an empty signing secret rejects inbound callbacks until AgentMail is configured.
 
 ```bash
 PORT=8080
-DATA_DIR=/home/sprite/moth-data
+DATA_DIR=/home/sprite/moth-demo-data
 MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
 MOTH_MOCK=true
 MOTH_DEMO=true
@@ -152,10 +154,10 @@ sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/mot
 
 ### Verify persistence and roll back a release
 
-Seed demo data and check the health endpoint inside the Sprite.
+With the service configured to use `/home/sprite/moth-demo-data`, seed demo data and check the health endpoint inside the Sprite.
 
 ```bash
-sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth seed'
+sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; DATA_DIR=/home/sprite/moth-demo-data /home/sprite/moth seed'
 sprite exec -s moth -- curl -fsS http://127.0.0.1:8080/healthz
 ```
 
@@ -190,7 +192,7 @@ sprite exec -s moth -- sh -ec '
 
 ### Configure live providers
 
-When enabling the connectors, update `/home/sprite/moth.env` using `.env.example`:
+When enabling the connectors, update `/home/sprite/moth.env` using `.env.example`. Use a live `DATA_DIR` separate from seeded demo data. For an initial rollout, choose a fresh directory if the example path already contains seeded cases. Keep the demo directory for private testing.
 
 ```bash
 PORT=8080
@@ -210,7 +212,7 @@ OLLAMA_BASE_URL='https://api.sprites.dev/v1/gateway/ollama/<connection_id>'
 OLLAMA_MODEL='<a model on your Ollama Cloud account>'
 ```
 
-The gateway adds provider API keys. Restart the service to load the updated configuration. Verify Moth owner sign-in and sharing with a synthetic case before opening the URL for AgentMail and GitHub Actions.
+The gateway adds provider API keys. Restart the service to load the updated configuration. On a new data directory, run the owner invitation command again because each directory has its own owner credentials. Use a controlled test case with its own Moth case ID to verify owner sign-in and sharing before opening the URL for AgentMail and GitHub Actions.
 
 ```bash
 sprite config update -s moth --url-auth public

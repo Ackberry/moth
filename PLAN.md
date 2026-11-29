@@ -106,8 +106,8 @@ Deployment and integration status
 cp .env.example .env
 go test ./...
 go run ./cmd/moth                 # http://127.0.0.1:8080
-go run ./cmd/moth seed
-go run ./cmd/moth demo-mail -case demo-fowler
+DATA_DIR=./demo-data go run ./cmd/moth seed
+DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
 go build -o moth ./cmd/moth
 ```
 
