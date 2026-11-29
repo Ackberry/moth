@@ -12,6 +12,22 @@ import (
 	"time"
 )
 
+// Message contains the AgentMail fields shared by webhook delivery and inbox reads.
+type Message struct {
+	ID            string    `json:"message_id"`
+	From          string    `json:"from"`
+	Subject       string    `json:"subject"`
+	Timestamp     time.Time `json:"timestamp"`
+	ExtractedText string    `json:"extracted_text"`
+	Text          string    `json:"text"`
+	Preview       string    `json:"preview"`
+}
+
+// Body prefers the current reply over full text that may contain quoted earlier replies.
+func (m Message) Body() string {
+	return firstNonEmpty(m.ExtractedText, m.Text, m.Preview)
+}
+
 // Thread is one inbox thread, enough to match a case without fetching a message id.
 type Thread struct {
 	ThreadID string

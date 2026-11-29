@@ -273,16 +273,18 @@ func (e *Engine) AddRephoto(ctx context.Context, id string, photo []byte, overri
 
 // Inbound is one email, from a webhook or from a poll.
 type Inbound struct {
-	Key     string
-	From    string
-	Subject string
-	Body    string
-	When    time.Time
+	Key           string
+	LegacyEventID string // Older webhooks saved the event ID as the message reference.
+	From          string
+	Subject       string
+	Body          string
+	When          time.Time
 }
 
 // Ingest matches a message to a case and moves the status. The case id is returned when something matched.
 func (e *Engine) Ingest(ctx context.Context, msg Inbound) (string, error) {
-	if strings.TrimSpace(msg.Subject+msg.Body) == "" {
+	hasText := strings.TrimSpace(msg.Subject+msg.Body) != ""
+	if !hasText && msg.LegacyEventID == "" {
 		return "", nil
 	}
 	if msg.Key == "" {
@@ -301,6 +303,24 @@ func (e *Engine) Ingest(ctx context.Context, msg Inbound) (string, error) {
 		if c.HasRef(msg.Key) {
 			return c.ID, nil
 		}
+	}
+	// A redelivery can upgrade an older event in place so polling can recognize it too.
+	if msg.LegacyEventID != "" {
+		for _, c := range list {
+			for i := range c.Events {
+				event := &c.Events[i]
+				if event.Kind == "email" && event.Ref == msg.LegacyEventID {
+					event.Ref = msg.Key
+					if err := e.Store.Put(c); err != nil {
+						return "", fmt.Errorf("save inbound message reference: %w", err)
+					}
+					return c.ID, nil
+				}
+			}
+		}
+	}
+	if !hasText {
+		return "", nil
 	}
 	c := matchCase(list, msg.Subject, msg.Body)
 	if c == nil {
