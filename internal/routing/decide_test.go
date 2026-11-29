@@ -109,15 +109,56 @@ func TestCityPoleIsNotATECOWhereClause(t *testing.T) {
 	}
 }
 
-func TestTECOMaintainedCityPoleDoesNotLeakTheCityTag(t *testing.T) {
-	d := Decide(0, 0, "FW56", Evidence{City: []Hit{{
-		ID: "FW56", Exact: true, MaintainedBy: "Tampa Electric", LegacyGrid: "",
-	}}})
-	if d.Agency != AgencyTECO {
-		t.Fatalf("agency = %s", d.Agency)
+func TestTECOMaintainedCityPole(t *testing.T) {
+	// Use a synthetic City pole. The recorded FW56 pole is maintained by Tampa.
+	const (
+		cityID     = "CT92"
+		maintainer = "TECO– Tampa Electric Company"
+	)
+	matches := []struct {
+		name       string
+		tag        string
+		exact      bool
+		distance   float64
+		wantReason string
+	}{
+		{"exact", cityID, true, 0, "The pole tag matches City inventory pole CT92, maintained by " + maintainer + "."},
+		{"nearby", "", false, 12, "The nearest inventory match is City pole CT92, 12 m away, maintained by " + maintainer + "."},
 	}
-	if d.PoleID != "" {
-		t.Fatalf("city tag leaked into the TECO pole id: %q", d.PoleID)
+	grids := []struct {
+		name       string
+		grid       string
+		wantPole   string
+		wantReason string
+	}{
+		{"valid", "2714-845261", "2714845261", " The City inventory lists TECO legacy grid 2714845261."},
+		{"missing", "", "", " The City inventory has no usable TECO legacy grid for this pole."},
+		{"invalid", cityID, "", " The City inventory has no usable TECO legacy grid for this pole."},
+	}
+	for _, match := range matches {
+		for _, grid := range grids {
+			t.Run(match.name+"/"+grid.name, func(t *testing.T) {
+				hit := Hit{
+					ID:           cityID,
+					LegacyGrid:   grid.grid,
+					MaintainedBy: maintainer,
+					OwnedBy:      "Tampa",
+					Exact:        match.exact,
+					DistanceM:    match.distance,
+				}
+				d := Decide(0, 0, match.tag, Evidence{
+					City:  []Hit{hit},
+					TECO:  []Hit{{ID: "2714845000", DistanceM: 20}},
+					Roads: []Road{{Authority: "H", DistanceM: 5}},
+				})
+				if d.Agency != AgencyTECO || d.PoleID != grid.wantPole {
+					t.Fatalf("decision = %+v, want agency %q and pole %q", d, AgencyTECO, grid.wantPole)
+				}
+				if want := match.wantReason + grid.wantReason; d.Reason != want {
+					t.Errorf("reason = %q, want %q", d.Reason, want)
+				}
+			})
+		}
 	}
 }
 
