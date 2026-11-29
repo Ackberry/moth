@@ -2,7 +2,7 @@
 
 Moth follows a reported Tampa streetlight outage until the lamp is actually on.
 
-A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. The person submits the form (the agency sites use reCAPTCHA, and Moth never posts them). Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
+A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. For TECO, Moth can also fill the form in a local browser. The reporter reviews and submits the report on the agency site. Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
 
 ## Run locally
 
@@ -44,11 +44,13 @@ The new-report form has buttons for these. They are real inventory points record
 ### Demo cases and a fake closed email
 
 ```bash
-go run ./cmd/moth seed
-go run ./cmd/moth demo-mail -case demo-fowler
+DATA_DIR=./demo-data go run ./cmd/moth seed
+DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
 ```
 
-`seed` writes three cases labeled **Demo data**. `demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
+`seed` writes three cases labeled **Demo data**. Use the same demo `DATA_DIR` for `moth owner invite` and `moth serve` to view them. Keep this directory separate from live cases. The seed command can create a demo case with the same pole number as an existing report. An agency reply that mentions only the pole could match the seeded case.
+
+`demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
 
 The submission demo is a [simulated walkthrough](DEMO.md). A public interactive demo is tracked in [#13](https://github.com/Ackberry/moth/issues/13).
 
@@ -63,6 +65,23 @@ The submission demo is a [simulated walkthrough](DEMO.md). A public interactive 
 Moth saves nudges, re-photo requests, and reopen notes on the case. Nudges and reopen notes use the agency reply address when available. Re-photo requests use the reporter address if one was provided. A human reviews and sends any follow-up, including when AgentMail is configured. If Ollama fails or returns a blank draft, Moth saves the built-in template and shows a notice beside it.
 
 Mail is classified with phrases first (`closed`, `scheduled`, `request number`, and similar). Anything left over is a Jev choice question when Jev is configured.
+
+## Assisted TECO filing
+
+In a ready TECO case, choose **Download TECO filing packet**. Run the helper from a terminal on your computer with Chrome or Chromium installed. This also works when the Moth server is hosted on a Sprite. Use the path to the file your browser downloaded.
+
+```bash
+go build -o moth ./cmd/moth
+./moth assist-teco "$HOME/Downloads/moth-teco-CASEID.json"
+```
+
+Moth opens the TECO form in a separate window. Enter any details the terminal asks for in that window. If a CAPTCHA appears, complete it in the same tab and return to the terminal to confirm. Review and edit the form, press **Send** in the browser when ready, and then close the form tab. Return to the Moth case and use **I submitted this** to record the filing.
+
+The downloaded JSON contains the filing details, so keep it private. If the helper stops partway through, you can finish in the open tab using the copy-paste packet on the case page.
+
+Tampa Connect, Hillsborough County, and FDOT use the copy-paste packet. The Tampa Connect adapter still needs to map the City service workflow, including any account step. The county adapter needs a verified report entry point and required fields. The FDOT adapter needs a verified District 7 filing path and required fields. Each adapter will need a fixture that exercises the reporter handoff.
+
+Run the browser tests against local fixtures with `MOTH_TEST_BROWSER=headless go test ./internal/forms`. Use `MOTH_TEST_BROWSER=headed` to run them in visible windows.
 
 ## Routing
 
@@ -87,49 +106,37 @@ Unit tests replay recorded responses for the three points above. They do not cal
 
 The filesystem on a Sprite is a normal ext4 disk and it survives pause and cold boot. Put `DATA_DIR` somewhere on that disk (`$HOME/moth-data` is fine). A process you started by hand does not survive a cold boot, so run Moth as a service. The Sprite URL routes to the service port.
 
-Install the CLI and sign in: [Sprites quickstart](https://docs.fly.io/sprites/quickstart).
+Install the CLI and sign in to the intended Fly.io organization. Create `moth` once and confirm that its URL uses Sprite authentication. [Sprites quickstart](https://docs.fly.io/sprites/quickstart)
 
 ```bash
 curl -fsSL https://sprites.dev/install.sh | sh
 sprite login
-sprite create moth
-sprite use moth
+sprite create --skip-console moth
+sprite info -s moth
 ```
 
 Build a Linux binary and copy it over. The binary is static (pure Go).
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o moth ./cmd/moth
-sprite exec -s moth -- mkdir -p /home/sprite
-# sprite exec passes the binary on stdin.
-sprite exec -s moth -- tee /home/sprite/moth >/dev/null < moth
-sprite exec -s moth -- tee /home/sprite/sprite-run.sh >/dev/null < scripts/sprite-run.sh
+sprite file push -s moth ./moth /home/sprite/moth
+sprite file push -s moth ./scripts/sprite-run.sh /home/sprite/sprite-run.sh
 sprite exec -s moth -- chmod +x /home/sprite/moth /home/sprite/sprite-run.sh
 ```
 
-On the Sprite, create `/home/sprite/moth.env` from `.env.example`. Set at least:
+For the private mock deployment, create `/home/sprite/moth.env` with file mode `600`. Use a dedicated demo data directory. Replace the tick secret placeholder with a locally generated random value. Turning on webhook verification with an empty signing secret rejects inbound callbacks until AgentMail is configured.
 
 ```bash
 PORT=8080
-DATA_DIR=/home/sprite/moth-data
-MOTH_INBOX_EMAIL=you@your-agentmail-domain
-MOTH_PUBLIC_URL=https://<the-url-from-sprite-info>
-MOTH_MOCK=false
-MOTH_DEMO=false
-MOTH_TICK_SECRET=<long random string>
-AGENTMAIL_BASE_URL=<gateway base URL from the AgentMail connector>
-AGENTMAIL_INBOX_ID=<inbox id>
-AGENTMAIL_WEBHOOK_SECRET=whsec_...
+DATA_DIR=/home/sprite/moth-demo-data
+MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
+MOTH_MOCK=true
+MOTH_DEMO=true
+MOTH_TICK_SECRET='<long random secret>'
 AGENTMAIL_VERIFY=true
-JEV_BASE_URL=https://api.sprites.dev/v1/gateway/typesafe/<connection_id>
-JEV_MODEL=jev-latest
-OLLAMA_BASE_URL=https://api.sprites.dev/v1/gateway/ollama/<connection_id>
-OLLAMA_MODEL=<a model on your Ollama Cloud account>
 ```
 
-Do not put provider API keys in the Sprite. The gateway adds them. Leave a URL blank and Moth keeps the mock for that provider.
-
-Register the service. Inside the Sprite, `sprite-env` talks to the runtime. `--http-port 8080` is what the Sprite URL proxies to, and the runtime restarts the process after a cold boot:
+Register the HTTP service. `sprite-run.sh` loads `moth.env` before starting the binary. The Sprite runtime uses the service definition to start Moth after a cold boot. [Sprite services](https://docs.fly.io/sprites/concepts/services)
 
 ```bash
 sprite exec -s moth -- sprite-env services create moth \
@@ -137,22 +144,82 @@ sprite exec -s moth -- sprite-env services create moth \
   --http-port 8080
 ```
 
-`sprite-run.sh` loads `moth.env` and execs the binary. Comma-separated `--env` is a poor place for URLs.
+Open the URL from `sprite info -s moth` and sign in to Fly.io. An anonymous request should redirect to sign-in. [Sprite URL authentication](https://docs.fly.io/sprites/concepts/networking)
 
-Before exposing the Sprite, set the HTTPS `MOTH_PUBLIC_URL`, configure the integration secrets, and provision the owner login. Run this from a trusted terminal and enter the printed code in the Moth sign-in page.
+Provision the Moth owner login from a trusted terminal and enter the printed code in the Moth sign-in page.
 
 ```bash
 sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth owner invite'
 ```
 
-Use a synthetic case to verify that you can sign in and share a case. After switching the Sprite URL to public, use a signed-out browser to check that the homepage goes to sign-in, the private case and photo URLs return 404, and only the shared view and its shared photos open. Verify the signed webhook and authenticated tick on the deployed service.
+### Verify persistence and roll back a release
+
+With the service configured to use `/home/sprite/moth-demo-data`, seed demo data and check the health endpoint inside the Sprite.
 
 ```bash
-sprite url update -s moth --auth public
+sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; DATA_DIR=/home/sprite/moth-demo-data /home/sprite/moth seed'
+sprite exec -s moth -- curl -fsS http://127.0.0.1:8080/healthz
+```
+
+In the signed-in Moth browser, open `/cases/demo-fowler`, confirm the **Demo data** label, and save the original photo from `/cases/demo-fowler/photos/before`. Record its SHA-256 checksum, then restart the service.
+
+```bash
+sprite exec -s moth -- sprite-env services restart moth
+```
+
+Repeat the health check, open the case again in the signed-in browser, and compare the saved photo checksum without reseeding. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard. Confirm the boot ID changed, Moth started automatically, and the checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
+
+Before an update, back up the working release files. To roll back, stage them next to the active files and rename them into place, then restart Moth and repeat the HTTP checks with the same `DATA_DIR`.
+
+```bash
+# Before updating
+sprite exec -s moth -- sh -ec '
+  cd /home/sprite
+  cp -p moth moth.previous
+  cp -p sprite-run.sh sprite-run.sh.previous
+'
+
+# To roll back
+sprite exec -s moth -- sh -ec '
+  cd /home/sprite
+  cp -p moth.previous moth.rollback
+  cp -p sprite-run.sh.previous sprite-run.sh.rollback
+  mv moth.rollback moth
+  mv sprite-run.sh.rollback sprite-run.sh
+  sprite-env services restart moth
+'
+```
+
+### Configure live providers
+
+When enabling the connectors, update `/home/sprite/moth.env` using `.env.example`. Use a live `DATA_DIR` separate from seeded demo data. For an initial rollout, choose a fresh directory if the example path already contains seeded cases. Keep the demo directory for private testing.
+
+```bash
+PORT=8080
+DATA_DIR=/home/sprite/moth-data
+MOTH_INBOX_EMAIL=you@your-agentmail-domain
+MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
+MOTH_MOCK=false
+MOTH_DEMO=false
+MOTH_TICK_SECRET='<long random string>'
+AGENTMAIL_BASE_URL='https://api.sprites.dev/v1/gateway/<agentmail_connection_id>'
+AGENTMAIL_INBOX_ID='<inbox id>'
+AGENTMAIL_WEBHOOK_SECRET=whsec_...
+AGENTMAIL_VERIFY=true
+JEV_BASE_URL='https://api.sprites.dev/v1/gateway/typesafe/<connection_id>'
+JEV_MODEL=jev-latest
+OLLAMA_BASE_URL='https://api.sprites.dev/v1/gateway/ollama/<connection_id>'
+OLLAMA_MODEL='<a model on your Ollama Cloud account>'
+```
+
+The gateway adds provider API keys. Restart the service to load the updated configuration. On a new data directory, run the owner invitation command again because each directory has its own owner credentials. Use a controlled test case with its own Moth case ID to verify owner sign-in and sharing before opening the URL for AgentMail and GitHub Actions.
+
+```bash
+sprite config update -s moth --url-auth public
 sprite info -s moth
 ```
 
-Public Sprite access exposes the application sign-in page and lets invited reviewers open valid share links. Keep share URLs out of any upstream request-path logs. Docs: [Sprite networking](https://docs.fly.io/sprites/concepts/networking), [Services](https://docs.fly.io/sprites/concepts/services).
+In a signed-out browser, check that the homepage goes to Moth sign-in, the private case and photo URLs return 404, and the synthetic shared case and its shared photos open. Verify a signed webhook and authenticated tick on the deployed service. Keep share URLs out of any upstream request-path logs. [Sprite networking](https://docs.fly.io/sprites/concepts/networking) · [Services](https://docs.fly.io/sprites/concepts/services)
 
 ### Connectors
 

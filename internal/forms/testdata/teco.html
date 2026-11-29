@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>TECO form fixture</title>
+
+<form id="f6840966-1f97-4952-972f-bd81c3cf05fd" action="/submit" method="post">
+  <section data-f-type="step" data-f-stepindex="0">
+    <h1>Report a streetlight outage</h1>
+    <label>First name <input type="text" name="__field_13746" required></label>
+    <label>Last name <input type="text" name="__field_13747" required></label>
+    <label>Email <input type="text" name="__field_13748" required></label>
+    <label>Confirm email <input type="text" name="__field_13725" required></label>
+    <fieldset>
+      <legend>Daytime phone</legend>
+      <input type="text" name="CustPhoneArea" aria-label="Area code">
+      <input type="text" name="CustPhonePre" aria-label="Prefix">
+      <input type="text" name="CustPhoneSub" aria-label="Line number">
+    </fieldset>
+    <label><input type="radio" name="__field_13749" value="Streetlights (located on public roads)"> Public streetlight</label>
+    <label><input type="radio" name="__field_13749" value="Area lights (located on commercial property)"> Commercial area light</label>
+    <label><input type="radio" name="__field_13750" value="No"> No separate bill</label>
+    <label><input type="radio" name="__field_13750" value="Yes (provide your account number below)"> Separate bill</label>
+    <input type="text" name="__field_13751" aria-label="Account number" hidden>
+    <label><input type="radio" name="__field_13753" value="Light stays off"> Light stays off</label>
+    <label><input type="radio" name="__field_13753" value="Other please explain"> Other problem</label>
+    <label id="explanation" hidden>Explain the problem <input type="text" name="__field_13754" maxlength="100"></label>
+    <fieldset id="pole-choice">
+      <legend>Pole number available</legend>
+      <label><input type="radio" name="__field_13756" value="Yes"> Yes</label>
+      <label><input type="radio" name="__field_13756" value="No"> No</label>
+    </fieldset>
+    <div class="g-recaptcha" hidden>
+      <p>Simulated challenge</p>
+      <button id="complete" type="button">Complete challenge</button>
+    </div>
+    <label id="pole-number" hidden>Pole number <input type="text" name="__field_13771" maxlength="10"></label>
+    <label id="location" hidden>Intersection or landmark <input type="text" name="__field_13758"></label>
+    <input type="hidden" id="address" name="__field_13766">
+    <label>Closest street address <input type="text" name="__field_13766" maxlength="100"></label>
+    <label>City <input type="text" name="City"></label>
+    <label>State <input type="text" name="State" value="FL" readonly></label>
+    <label>ZIP <input type="number" name="Zip"></label>
+    <label><input type="checkbox" name="__field_13759" value="There are no obstructions that will prevent Tampa Electric from accessing the light"> Clear access</label>
+    <button type="submit" data-f-element-name="__field_13700">Send</button>
+  </section>
+</form>
+
+<script>
+  const challenge = document.querySelector(".g-recaptcha");
+  const updateLocation = () => {
+    const answer = document.querySelector('[name="__field_13756"]:checked').value;
+    document.querySelector("#pole-number").hidden = answer !== "Yes";
+    document.querySelector("#location").hidden = answer !== "No";
+  };
+  document.querySelector("#pole-choice").addEventListener("change", () => {
+    if (new URLSearchParams(location.search).has("challenge")) {
+      challenge.hidden = false;
+    } else {
+      updateLocation();
+    }
+  });
+  document.querySelector("#complete").addEventListener("click", () => {
+    challenge.dataset.completed = "true";
+    updateLocation();
+  });
+  document.querySelector('[name="__field_13753"][value="Other please explain"]').addEventListener("change", () => {
+    document.querySelector("#explanation").hidden = false;
+  });
+  document.querySelector('input[type="text"][name="__field_13766"]').addEventListener("input", event => {
+    document.querySelector("#address").value = event.target.value;
+  });
+</script>
+</html>

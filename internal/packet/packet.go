@@ -9,10 +9,12 @@ import (
 )
 
 const (
-	tecoForm  = "https://www.tampaelectric.com/forms/residential/streetlightout/"
-	tampaForm = "https://www.tampa.gov/service/street-light-out-city-limits"
-	countyURL = "https://hcfl.gov/departments/public-works"
-	fdotURL   = "https://www.fdot.gov/maintenance"
+	// TECOFormURL is the official TECO streetlight outage form.
+	TECOFormURL = tecoForm
+	tecoForm    = "https://www.tampaelectric.com/forms/residential/streetlightout/"
+	tampaForm   = "https://www.tampa.gov/service/street-light-out-city-limits"
+	countyURL   = "https://hcfl.gov/departments/public-works"
+	fdotURL     = "https://www.fdot.gov/maintenance"
 )
 
 // Field is one value a person copies into a form.
@@ -54,7 +56,7 @@ func Build(in Input) Packet {
 	p := Packet{
 		Agency:      d.Agency,
 		AgencyLabel: routing.Label(d.Agency),
-		Caution:     "Moth does not submit this. The agency forms use reCAPTCHA, so a person has to send it. Put the agent inbox in the contact email so the reply comes back here.",
+		Caution:     "Review the form and complete any CAPTCHA before you submit. Use the agent inbox as the contact email so replies come back to Moth.",
 	}
 	where := locationLine(d, in.Lat, in.Lon)
 	pole := strings.TrimSpace(d.PoleID)
@@ -70,16 +72,16 @@ func Build(in Input) Packet {
 			p.Caution += " Leave the TECO pole-number box empty. Use the location field to identify the light."
 		}
 		p.Fields = []Field{
-			{"First name", "Moth"},
-			{"Last name", "Agent"},
-			{"E-mail address", in.InboxEmail},
-			{"Verify e-mail address", in.InboxEmail},
+			{tecoFirstName, "Moth"},
+			{tecoLastName, "Agent"},
+			{tecoEmail, in.InboxEmail},
+			{tecoVerifyEmail, in.InboxEmail},
 			{"Daytime phone number", "You fill this in. The form requires a phone, and Moth does not invent one."},
-			{"Please check one", "Streetlights (located on public roads)"},
-			{"Do you pay for this light", "No"},
+			{tecoLightType, "Streetlights (located on public roads)"},
+			{tecoPaysForLight, "No"},
 			{"Account number", "Leave blank. This is a public streetlight, not a billed account."},
-			{"Problem", "Light stays off"},
-			{"Problem explanation", wording(in, d, where)},
+			{tecoProblem, "Light stays off"},
+			{tecoExplanation, wording(in, d, where)},
 			{"Identification number listed on the pole", yesNo},
 			{"Pole ID", pole},
 			{"Location if there is no pole number", where},

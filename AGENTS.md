@@ -4,7 +4,7 @@ Conventions below come from recent merged work in [GoogleCloudPlatform/khi](http
 
 ## Safety
 
-- Moth never auto-submits TECO, Tampa Connect, county, or FDOT forms. The human always presses submit. Agency sites use reCAPTCHA, and none accept reports by email.
+- Moth supports assisted filling for TECO and provides copy-paste packets for Tampa Connect, county, and FDOT. When assisting with a form, fill the available report details and advance through any intermediate steps. If a CAPTCHA appears, pause for the human to complete it in the same browser session, then resume filling. Stop before final submission so the human can review and edit the form and press Submit themselves. Keep the copy-paste packet available if assistance cannot finish. None of the agencies accept reports by email.
 - Keep secrets in environment variables (see `.env.example`). Do not commit `.env`, provider API keys, webhook secrets, or `MOTH_TICK_SECRET`. On a Sprite, the gateway adds provider keys; do not put those keys in `moth.env`.
 - Do not put credentials, inbox contents, or a real reporter's personal data in issues, commit messages, or PR bodies.
 
