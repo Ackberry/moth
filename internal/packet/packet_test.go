@@ -8,7 +8,7 @@ import (
 	"github.com/Ackberry/moth/internal/routing"
 )
 
-func TestTECOPacketKeepsTheGridAndDropsACityTag(t *testing.T) {
+func TestTECOPacketKeepsTheGrid(t *testing.T) {
 	ok := Build(Input{
 		CaseID:     "moth-fowler",
 		InboxEmail: "moth@example.com",
@@ -17,7 +17,7 @@ func TestTECOPacketKeepsTheGridAndDropsACityTag(t *testing.T) {
 		When:       time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC),
 		Decision: routing.Decision{
 			Agency:   routing.AgencyTECO,
-			PoleID:   "2714845261",
+			PoleID:   "2714-845261",
 			Location: "FOWLER AVE AND 51ST",
 		},
 	})
@@ -33,18 +33,62 @@ func TestTECOPacketKeepsTheGridAndDropsACityTag(t *testing.T) {
 	if !strings.Contains(ok.Text(), "2714845261") || !strings.Contains(ok.Wording, "moth-fowler") {
 		t.Fatalf("wording missing ids:\n%s", ok.Text())
 	}
-
-	leaked := Build(Input{
-		InboxEmail: "moth@example.com",
-		Lat:        28.05,
-		Lon:        -82.40,
-		Decision:   routing.Decision{Agency: routing.AgencyTECO, PoleID: "FW56", Location: "somewhere"},
-	})
-	if strings.Contains(leaked.FieldValue("Pole ID"), "FW56") {
-		t.Fatalf("city pole id landed in the TECO pole field: %q", leaked.FieldValue("Pole ID"))
+	if ok.FieldValue("Identification number listed on the pole") != "Yes" {
+		t.Fatalf("has-id = %q", ok.FieldValue("Identification number listed on the pole"))
 	}
-	if leaked.FieldValue("Identification number listed on the pole") != "No" {
-		t.Fatalf("has-id = %q", leaked.FieldValue("Identification number listed on the pole"))
+}
+
+func TestTECOPacketWithoutValidGridUsesLocation(t *testing.T) {
+	const lat, lon = 28.05, -82.40
+	cityMatch := routing.Decide(lon, lat, "CT92", routing.Evidence{
+		City: []routing.Hit{{ID: "CT92", Exact: true, MaintainedBy: "TECO– Tampa Electric Company"}},
+	})
+	tests := []struct {
+		name         string
+		decision     routing.Decision
+		wantLocation string
+	}{
+		{
+			name:         "City inventory without a grid",
+			decision:     cityMatch,
+			wantLocation: "the pinned coordinates (28.050000, -82.400000)",
+		},
+		{
+			name:         "City pole ID",
+			decision:     routing.Decision{Agency: routing.AgencyTECO, PoleID: "FW56", Location: "Fowler Ave and 51st"},
+			wantLocation: "Fowler Ave and 51st (28.050000, -82.400000)",
+		},
+		{
+			name:         "wrong length numeric ID",
+			decision:     routing.Decision{Agency: routing.AgencyTECO, PoleID: "12345"},
+			wantLocation: "the pinned coordinates (28.050000, -82.400000)",
+		},
+		{
+			name:         "malformed ID",
+			decision:     routing.Decision{Agency: routing.AgencyTECO, PoleID: "FW_56"},
+			wantLocation: "the pinned coordinates (28.050000, -82.400000)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := Build(Input{InboxEmail: "moth@example.com", Lat: lat, Lon: lon, Decision: tt.decision})
+			if p.Agency != routing.AgencyTECO || p.FormURL != tecoForm {
+				t.Fatalf("agency = %q, form URL = %q", p.Agency, p.FormURL)
+			}
+			if got := p.FieldValue("Identification number listed on the pole"); got != "No" {
+				t.Errorf("has-id = %q, want No", got)
+			}
+			if got := p.FieldValue("Pole ID"); got != "" {
+				t.Errorf("pole field = %q, want empty", got)
+			}
+			if got := p.FieldValue("Location if there is no pole number"); got != tt.wantLocation {
+				t.Errorf("location field = %q, want %q", got, tt.wantLocation)
+			}
+			if !strings.Contains(p.Text(), "\nPole ID: \n") ||
+				!strings.Contains(p.Caution, "Leave the TECO pole-number box empty.") {
+				t.Errorf("copy-paste packet should show an empty pole field and leave-blank guidance:\n%s", p.Text())
+			}
+		})
 	}
 }
 
