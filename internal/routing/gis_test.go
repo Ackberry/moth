@@ -135,3 +135,45 @@ func TestLocateUsesFixturesAndNeverSendsCityPoleToTECO(t *testing.T) {
 		t.Fatalf("fletcher road = %q", fl.RoadName)
 	}
 }
+
+func TestLocateFillsZipOrLeavesItBlank(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		zipBody string
+		zipCode int
+		want    string
+	}{
+		{"ZCTA found", `{"features":[{"attributes":{"ZCTA5":"33612"}}]}`, 200, "33612"},
+		{"no ZCTA", `{"features":[]}`, 200, ""},
+		{"lookup error", `{"error":{"message":"down"}}`, 500, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if strings.HasPrefix(r.URL.Path, "/zip") {
+					w.WriteHeader(tt.zipCode)
+					_, _ = io.WriteString(w, tt.zipBody)
+					return
+				}
+				_, _ = io.WriteString(w, `{"features":[]}`)
+			}))
+			defer srv.Close()
+			c := &Client{
+				HTTP: srv.Client(), TECO: srv.URL + "/teco", City: srv.URL + "/city", Roads: srv.URL + "/roads",
+				Limits: srv.URL + "/limits", FDOT: srv.URL + "/fdot", ZIP: srv.URL + "/zip",
+			}
+			d, err := c.Locate(context.Background(), -82.4, 28.05, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Zip != tt.want {
+				t.Errorf("Zip = %q, want %q", d.Zip, tt.want)
+			}
+			for _, n := range d.Notes {
+				if strings.Contains(n, "zip") || strings.Contains(n, "ZIP") {
+					t.Errorf("ZIP failure leaked into routing notes: %q", n)
+				}
+			}
+		})
+	}
+}

@@ -93,7 +93,7 @@ go build -o moth ./cmd/moth
 
 Moth opens the TECO form in a separate window. Enter any details the terminal asks for in that window. If a CAPTCHA appears, complete it in the same tab and return to the terminal to confirm. Review and edit the form, press **Send** in the browser when ready, and then close the form tab. Return to the Moth case and use **I submitted this** to record the filing.
 
-The downloaded JSON contains the filing details, so keep it private. If the helper stops partway through, you can finish in the open tab using the copy-paste packet on the case page.
+The downloaded JSON contains the filing details, so keep it private. If the helper stops partway through, you can finish in the open tab using the copy-paste packet on the case page. Each packet value on the case page has its own **Copy** button for pasting field by field.
 
 Tampa Connect, Hillsborough County, and FDOT use the copy-paste packet. The Tampa Connect adapter still needs to map the City service workflow, including any account step. The county adapter needs a verified report entry point and required fields. The FDOT adapter needs a verified District 7 filing path and required fields. Each adapter will need a fixture that exercises the reporter handoff.
 
@@ -232,6 +232,7 @@ MOTH_INBOX_EMAIL=you@your-agentmail-domain
 MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
 MOTH_MOCK=false
 MOTH_DEMO=false
+MOTH_OWNER_NAME='First Last'
 MOTH_TICK_SECRET='<long random string>'
 AGENTMAIL_BASE_URL='https://api.sprites.dev/v1/gateway/agentmail/<connection_id>'
 AGENTMAIL_INBOX_ID='<inbox id>'
@@ -242,6 +243,8 @@ JEV_MODEL=jev-latest
 OLLAMA_BASE_URL='https://api.sprites.dev/v1/gateway/ollama/<connection_id>'
 OLLAMA_MODEL='<a model on your Ollama Cloud account>'
 ```
+
+`MOTH_OWNER_NAME` fills the name on agency forms when the reporter leaves **Your name** blank. Both email fields keep `MOTH_INBOX_EMAIL` so agency replies return to the case. Moth fills the ZIP from the Census ZIP Code Tabulation Area layer and leaves it blank if the lookup fails.
 
 The gateway adds provider API keys. Restart the service to load the updated configuration. On a new data directory, run the owner invitation command again because each directory has its own owner credentials. Use a controlled test case with its own Moth case ID to verify owner sign-in and sharing before opening the URL for AgentMail and GitHub Actions.
 

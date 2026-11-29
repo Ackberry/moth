@@ -191,6 +191,7 @@ func newEngine(cfg config.Config) (*engine.Engine, error) {
 		Drafter:              drafter,
 		Mail:                 mailer,
 		Inbox:                cfg.InboxEmail,
+		OwnerName:            cfg.OwnerName,
 		PublicURL:            cfg.PublicURL,
 		StaleAfter:           cfg.StaleAfter,
 		NudgeEvery:           cfg.NudgeEvery,

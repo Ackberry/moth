@@ -37,6 +37,7 @@ type Engine struct {
 	Drafter              ai.Drafter
 	Mail                 mail.Mailer
 	Inbox                string
+	OwnerName            string
 	PublicURL            string
 	StaleAfter           time.Duration
 	NudgeEvery           time.Duration
@@ -62,6 +63,7 @@ type OpenInput struct {
 	HasCoord bool
 	PoleTag  string
 	Email    string
+	Name     string
 	Photo    []byte
 	Format   string
 }
@@ -118,13 +120,19 @@ func (e *Engine) OpenCase(ctx context.Context, in OpenInput) (*cases.Case, error
 		return nil, err
 	}
 	now := e.now()
+	// The person pressing submit names themself on the agency form; replies still go to the agent inbox.
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = e.OwnerName
+	}
 	pkt := packet.Build(packet.Input{
-		CaseID:     id,
-		InboxEmail: e.Inbox,
-		Lat:        lat,
-		Lon:        lon,
-		When:       now,
-		Decision:   decision,
+		CaseID:       id,
+		InboxEmail:   e.Inbox,
+		ReporterName: name,
+		Lat:          lat,
+		Lon:          lon,
+		When:         now,
+		Decision:     decision,
 	})
 	rel, err := e.Store.WritePhoto(id, "before", ext, in.Photo)
 	if err != nil {

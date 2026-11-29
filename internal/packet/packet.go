@@ -36,12 +36,13 @@ type Packet struct {
 
 // Input is the case context the packet is written from.
 type Input struct {
-	CaseID     string
-	InboxEmail string
-	Lat        float64
-	Lon        float64
-	When       time.Time
-	Decision   routing.Decision
+	CaseID       string
+	InboxEmail   string
+	ReporterName string
+	Lat          float64
+	Lon          float64
+	When         time.Time
+	Decision     routing.Decision
 }
 
 // Build writes the form fields and the wording. A City POLEID is never placed in the TECO pole field.
@@ -71,9 +72,10 @@ func Build(in Input) Packet {
 		} else {
 			p.Caution += " Leave the TECO pole-number box empty. Use the location field to identify the light."
 		}
+		first, last := splitName(in.ReporterName)
 		p.Fields = []Field{
-			{tecoFirstName, "Moth"},
-			{tecoLastName, "Agent"},
+			{tecoFirstName, first},
+			{tecoLastName, last},
 			{tecoEmail, in.InboxEmail},
 			{tecoVerifyEmail, in.InboxEmail},
 			{"Daytime phone number", "You fill this in. The form requires a phone, and Moth does not invent one."},
@@ -88,7 +90,7 @@ func Build(in Input) Packet {
 			{"Address", d.Location},
 			{"City", "Tampa"},
 			{"State", "FL"},
-			{"Zip", "Fill from the map if the form insists on one."},
+			{"Zip", d.Zip},
 			{"Access", "There are no obstructions that will prevent Tampa Electric from accessing the light"},
 		}
 	case routing.AgencyTampa:
@@ -134,6 +136,19 @@ func Build(in Input) Packet {
 		p.Fields = append(p.Fields, Field{"Routing notes", strings.Join(d.Notes, " ")})
 	}
 	return p
+}
+
+// splitName treats the last word as the last name so multi-word first names stay intact.
+func splitName(name string) (first, last string) {
+	words := strings.Fields(name)
+	switch len(words) {
+	case 0:
+		return "", ""
+	case 1:
+		return words[0], ""
+	default:
+		return strings.Join(words[:len(words)-1], " "), words[len(words)-1]
+	}
 }
 
 func countyOrStateFields(in Input, d routing.Decision, where, what string) []Field {

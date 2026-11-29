@@ -71,6 +71,20 @@
     });
   }
 
+  // Packet values are spans, which have no select(), so fall back to a text selection.
+  function selectText(el) {
+    if (el.select) {
+      el.focus();
+      el.select();
+      return;
+    }
+    var range = document.createRange();
+    range.selectNodeContents(el);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var el = document.querySelector(btn.getAttribute("data-copy"));
@@ -83,12 +97,10 @@
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(done, function () {
-          el.focus();
-          el.select();
+          selectText(el);
         });
       } else {
-        el.focus();
-        el.select();
+        selectText(el);
         done();
       }
     });
