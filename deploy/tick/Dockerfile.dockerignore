@@ -1,0 +1,8 @@
+**
+!go.mod
+!cmd/
+!cmd/moth-tick/
+!cmd/moth-tick/*.go
+!internal/
+!internal/scheduler/
+!internal/scheduler/*.go
