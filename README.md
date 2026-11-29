@@ -252,18 +252,29 @@ A re-photo error or an unexpected Jev verdict leaves the case at its current sta
 
 ### AgentMail setup and verification
 
-Use a controlled inbox and synthetic cases for the first deployment. Run these checks before enabling the scheduled tick so you can tell which updates came from webhook delivery. Compare the deployed binary’s `vcs.revision` with the release commit.
+Use a controlled inbox and a separate `DATA_DIR` for synthetic cases on `moth`. Verify that scheduled ticks cannot reach the service during this run so you can attribute case updates to webhooks or manual ticks.
+
+Build from a clean checkout of the release commit. For an existing service, back up the binary, launcher, and environment on the Sprite before replacing them. Keep the environment backup private. Use the build and copy commands from the [Sprite deployment steps](#deploy-the-private-mock-baseline) with `moth` as the target. Stage the binary and launcher alongside the active files before renaming them into place, then restart the service. Check the running service's health and compare the deployed binary’s `vcs.revision` with the release commit. Confirm `vcs.modified=false`.
 
 ```bash
 sprite exec -s moth -- go version -m /home/sprite/moth
+sprite exec -s moth -- curl -fsS http://127.0.0.1:8080/healthz
 ```
 
-Verify owner sign-in and the private routes before making the Sprite URL reachable by AgentMail. If the URL requires Fly authentication, the proxy can intercept webhook requests before they reach Moth.
+On the test data directory, issue a Moth owner invitation from a trusted terminal.
 
-1. Open **Sprites → Connectors** in the Fly dashboard and add AgentMail using a key scoped to the controlled inbox with the `message_read` permission. Grant access to the `moth` Sprite by label or name prefix and verify the authorized Sprite list. Copy the exact gateway base URL from the connector detail page into `AGENTMAIL_BASE_URL`. The [gateway list](https://docs.fly.io/sprites/concepts/connectors) from inside the Sprite should show AgentMail under `connections` after the grant.
-2. Set `AGENTMAIL_INBOX_ID` to the controlled inbox ID and `MOTH_INBOX_EMAIL` to its address. From inside the Sprite or in the connector’s Gateway Playground, confirm that `GET /v0/inboxes/{id}/threads?limit=1` returns `200`. Record only the status code.
+```bash
+sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth owner invite'
+```
+
+With Fly authentication still enabled, verify in an owner session that a synthetic case and its original photo both open. Sign out of Moth and check that the same case and photo routes return `404`.
+
+1. Open **Sprites → Connectors** in the Fly dashboard and add AgentMail using a key scoped to the controlled inbox with the `message_read` permission. Grant access to the `moth` Sprite and verify the authorized Sprite list. A name prefix of `moth` also matches `moth-mock`. Use a label specific to `moth` if needed. Copy the exact gateway base URL from the connector detail page into `AGENTMAIL_BASE_URL`. The [gateway list](https://docs.fly.io/sprites/concepts/connectors) from inside the Sprite should show AgentMail under `connections` after the grant.
+2. Set `AGENTMAIL_INBOX_ID` to the controlled inbox ID and `MOTH_INBOX_EMAIL` to its address. From inside the Sprite, confirm that `GET /v0/inboxes/{id}/threads?limit=1` returns `200`. Discard the response body and record the status code.
 3. In AgentMail, create an [inbox-scoped webhook](https://docs.agentmail.to/api-reference/inboxes/webhooks/create) for `message.received` at `https://<sprite-host>/webhook/agentmail`. Set `AGENTMAIL_WEBHOOK_SECRET` to the webhook’s signing secret and `AGENTMAIL_VERIFY=true` in the Sprite’s `/home/sprite/moth.env` (mode `600`). Keep the AgentMail API key in the connector.
-4. Restart the `moth` service and verify `/healthz`. An unsigned POST to the public `/webhook/agentmail` route should return Moth’s `401` response with `signature rejected`. Moth checks the Svix headers over the raw request body and returns `503` when signature verification or its secret is missing. Signed events must carry the configured `AGENTMAIL_INBOX_ID` to update cases.
+4. Restart the `moth` service and verify `/healthz`. Set the Fly URL to public as described under [Configure live providers](#configure-live-providers). From outside the Sprite without Fly credentials or Moth cookies, confirm that the existing synthetic case and photo still return `404`. An unsigned POST to `/webhook/agentmail` should return Moth’s `401` response with `signature rejected`. A Fly sign-in response means the request stopped at the proxy. Moth returns `503` when signature verification or its secret is missing. Signed events must carry the configured `AGENTMAIL_INBOX_ID` to update cases.
+
+On 2026-11-29, the clean Linux amd64 build from `831ceae878766cdfacd169c1817b2e9dc42c00c2` was deployed to `moth` and returned `200` at the local health endpoint. The AgentMail connector appeared in the Sprite gateway list and the thread-list request returned `200`. On the isolated synthetic dataset, Moth returned `200` for the case and original photo in an owner session. After the Fly URL was made public, anonymous requests to the same routes returned `404`. An unsigned callback through Fly returned Moth's `401 signature rejected`.
 
 From a controlled sender, send these messages one at a time. Check for a `204` webhook response and the expected case state before sending the next message. Replace `<case-id>` with a synthetic case marked as submitted and start with its request number blank.
 
@@ -294,7 +305,7 @@ Keep only status codes, case states, and event counts in verification notes.
 
 On 2026-11-29, the Linux amd64 fixture tests from `c25d079` passed on the `moth` Sprite. They exercised confirmation, progress, and closure, including one unsent re-photo draft, bad signatures, unmatched mail, redelivery, and poll retry and overlap. The out-of-order fixture applied two messages in one poll and zero on replay. Live verification is pending. The Sprite's gateway list did not include AgentMail, and the Fly URL required organization authentication.
 
-To roll back, disable the webhook in AgentMail, clear `AGENTMAIL_BASE_URL`, `AGENTMAIL_INBOX_ID`, and `AGENTMAIL_WEBHOOK_SECRET` in the Sprite environment, then restart Moth. Revoke the Sprite’s connector grant if it no longer needs AgentMail. Keep `DATA_DIR` and its `tick.json` cursor for a later retry with the same inbox.
+To roll back the AgentMail rollout, disable the test webhook in AgentMail and restore the previous Fly URL authentication setting. Restore the previous environment and, if rolling back the release, the previous binary and launcher. Restart Moth and verify its health. Revoke the test connector grant if it is no longer needed. Keep the test `DATA_DIR` and its `tick.json` cursor for a later retry with the same inbox.
 
 ### GitHub Actions cron
 
