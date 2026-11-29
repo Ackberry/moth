@@ -2,7 +2,7 @@
 
 Moth follows a reported Tampa streetlight outage until the lamp is actually on.
 
-A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. The person submits the form (the agency sites use reCAPTCHA, and Moth never posts them). Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
+A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. For TECO, Moth can also fill the form in a local browser. The reporter reviews and submits the report on the agency site. Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
 
 ## Run locally
 
@@ -63,6 +63,23 @@ The submission demo is a [simulated walkthrough](DEMO.md). A public interactive 
 Moth saves nudges, re-photo requests, and reopen notes on the case. Nudges and reopen notes use the agency reply address when available. Re-photo requests use the reporter address if one was provided. A human reviews and sends any follow-up, including when AgentMail is configured. If Ollama fails or returns a blank draft, Moth saves the built-in template and shows a notice beside it.
 
 Mail is classified with phrases first (`closed`, `scheduled`, `request number`, and similar). Anything left over is a Jev choice question when Jev is configured.
+
+## Assisted TECO filing
+
+In a ready TECO case, choose **Download TECO filing packet**. Run the helper from a terminal on your computer with Chrome or Chromium installed. This also works when the Moth server is hosted on a Sprite. Use the path to the file your browser downloaded.
+
+```bash
+go build -o moth ./cmd/moth
+./moth assist-teco "$HOME/Downloads/moth-teco-CASEID.json"
+```
+
+Moth opens the TECO form in a separate window. Enter any details the terminal asks for in that window. If a CAPTCHA appears, complete it in the same tab and return to the terminal to confirm. Review and edit the form, press **Send** in the browser when ready, and then close the form tab. Return to the Moth case and use **I submitted this** to record the filing.
+
+The downloaded JSON contains the filing details, so keep it private. If the helper stops partway through, you can finish in the open tab using the copy-paste packet on the case page.
+
+Tampa Connect, Hillsborough County, and FDOT use the copy-paste packet. The Tampa Connect adapter still needs to map the City service workflow, including any account step. The county adapter needs a verified report entry point and required fields. The FDOT adapter needs a verified District 7 filing path and required fields. Each adapter will need a fixture that exercises the reporter handoff.
+
+Run the browser tests against local fixtures with `MOTH_TEST_BROWSER=headless go test ./internal/forms`. Use `MOTH_TEST_BROWSER=headed` to run them in visible windows.
 
 ## Routing
 

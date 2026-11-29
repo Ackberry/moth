@@ -17,7 +17,7 @@
 {{define "end"}}
 </main>
 <footer>
-  <p>Replies are meant for {{.Inbox}}. Moth prepares the report and a person submits it. The agency forms use reCAPTCHA, and Moth does not post them.</p>
+  <p>Replies are meant for {{.Inbox}}. Moth prepares the report and you review and submit it on the agency site.</p>
 </footer>
 <script src="/static/app.js"></script>
 </body>
@@ -157,6 +157,10 @@
       <p><a href="{{.Case.Packet.FormURL}}">{{.Case.Packet.FormName}}</a></p>
     {{else}}
       <p>{{.Case.Packet.FormName}}</p>
+    {{end}}
+    {{if .AssistTECO}}
+      <p><a href="/cases/{{.Case.ID}}/teco-packet" download>Download TECO filing packet</a></p>
+      <p class="hint">On your computer with Chrome or Chromium, run <code>moth assist-teco PATH_TO_PACKET</code>. Follow the prompts, then review the form and press Send.</p>
     {{end}}
     <p class="hint">{{.Case.Packet.Caution}}</p>
     <dl class="facts">

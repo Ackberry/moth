@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Moth filing fixture</title>
+
+<section id="details" hidden>
+  <h1>Report details</h1>
+  <label>Outage location <input id="location"></label>
+  <label>Daytime phone <input id="phone" type="tel" required></label>
+  <button id="next" type="button" disabled>Continue</button>
+</section>
+
+<section id="challenge" hidden>
+  <h1>Simulated CAPTCHA</h1>
+  <p>This fixture stands in for the action a reporter takes on a real challenge.</p>
+  <button id="complete" type="button">Complete simulated challenge</button>
+  <button id="review" type="button" disabled>Review</button>
+</section>
+
+<form id="filing" action="/submit" method="post" hidden>
+  <h1>Review your report</h1>
+  <label>Outage location <input id="review-location" name="location"></label>
+  <label>Daytime phone <input id="review-phone" name="phone" type="tel"></label>
+  <button id="submit">Submit</button>
+</form>
+
+<script>
+  const byID = id => document.getElementById(id);
+  if (location.pathname === "/") {
+    byID("details").hidden = false;
+    byID("phone").addEventListener("input", () => {
+      byID("next").disabled = !byID("phone").value;
+    });
+    byID("next").addEventListener("click", () => {
+      sessionStorage.setItem("location", byID("location").value);
+      sessionStorage.setItem("phone", byID("phone").value);
+      location.assign("/challenge");
+    });
+  } else if (location.pathname === "/challenge") {
+    byID("challenge").hidden = false;
+    byID("complete").addEventListener("click", () => {
+      byID("review").disabled = false;
+    });
+    byID("review").addEventListener("click", () => location.assign("/review"));
+  } else if (location.pathname === "/review") {
+    byID("filing").hidden = false;
+    byID("review-location").value = sessionStorage.getItem("location");
+    byID("review-phone").value = sessionStorage.getItem("phone");
+  }
+</script>
+</html>

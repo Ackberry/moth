@@ -12,7 +12,7 @@ Moth is a Tampa streetlight follow-up agent for [Fly.io Hacksgiving](https://fly
 
 ## What Moth does
 
-A person uploads a photo and a location. Moth looks up who owns the pole, prepares a packet, and uses it to fill the right agency form. Moth stores the case and hands the filled form back for review and submission. Replies land in an AgentMail inbox. A scheduled tick reads that inbox, records confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
+A person uploads a photo and a location. Moth looks up who owns the pole, prepares a packet, and stores the case. The TECO helper fills the form from the packet in the reporter's browser and hands it back for review and submission. Tampa Connect, Hillsborough County, and FDOT use the copy-paste packet. Replies land in an AgentMail inbox. A scheduled tick reads that inbox, records confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
 
 ## Rules
 
@@ -74,10 +74,11 @@ Deployment and integration status
 - [x] Moth runs on a private Sprite. After a confirmed fresh VM boot, the service started automatically and the seeded case and photo were intact.
 - [x] Jev and Ollama are live on the private Sprite. Synthetic fixtures verified pole-tag reading, both photo verdicts, a live draft, and the template fallback.
 - [ ] AgentMail intake is pending.
-- [ ] Public access is pending protection for real case data ([#2](https://github.com/Ackberry/moth/issues/2)).
+- [x] Owner-only case access and revocable sharing are implemented ([#2](https://github.com/Ackberry/moth/issues/2)).
 - [ ] `tick.yml` is in the repo but cannot run usefully until `MOTH_BASE_URL` and `MOTH_TICK_SECRET` are set and the Sprite is reachable.
 - [ ] No real streetlight report has been filed, and no real agency email has landed in the inbox.
-- [ ] Assisted form filling and browser handoff are planned. The current UI provides a copy-paste packet.
+- [x] TECO assisted filling and browser handoff are implemented and exercised with local form fixtures.
+- [ ] Verify the TECO helper with a real report and build adapters for Tampa Connect, Hillsborough County, and FDOT.
 
 ## Remaining plan
 
@@ -85,7 +86,7 @@ Deployment and integration status
 
 - [ ] Create accounts: Fly.io, AgentMail, TypeSafe (Jev), Ollama. HCFL later.
 - [x] Create a private Sprite, install the Linux binary and `scripts/sprite-run.sh`, configure `/home/sprite/moth.env`, and register the mock service with `--http-port 8080`.
-- [ ] Make the URL public after real cases are protected, `MOTH_TICK_SECRET` is set, webhook verification is on, and `MOTH_DEMO=false`.
+- [ ] Verify owner-only access on the deployed service. Set `MOTH_TICK_SECRET`, enable webhook verification, and set `MOTH_DEMO=false` before making the URL public.
 - [x] Grant the Sprite access to TypeSafe and Ollama, set their gateway URLs, and turn `MOTH_MOCK=false`.
 - [ ] Add the AgentMail connector and grant the Sprite access for inbound mail.
 - [ ] In the AgentMail console, point a `message.received` webhook at `/webhook/agentmail` and store the `whsec_...` secret.

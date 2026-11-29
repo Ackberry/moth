@@ -24,14 +24,20 @@ import (
 
 func main() {
 	log.SetFlags(log.LstdFlags)
-	cfg, err := config.Load(".env")
-	if err != nil {
-		log.Fatal(err)
-	}
 	cmd := "serve"
 	args := os.Args[1:]
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
+	}
+	if cmd == "assist-teco" {
+		if err := assistTECO(args); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	cfg, err := config.Load(".env")
+	if err != nil {
+		log.Fatal(err)
 	}
 	switch cmd {
 	case "serve":
@@ -51,7 +57,7 @@ func main() {
 			log.Fatal(err)
 		}
 	default:
-		fmt.Fprintf(os.Stderr, "usage: moth [serve|seed|demo-mail -case ID|owner invite|owner revoke-all]\n")
+		fmt.Fprintf(os.Stderr, "usage: moth [serve|seed|demo-mail -case ID|owner invite|owner revoke-all|assist-teco FILE]\n")
 		os.Exit(2)
 	}
 }
