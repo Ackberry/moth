@@ -10,10 +10,13 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Ackberry/moth/internal/access"
 	"github.com/Ackberry/moth/internal/cases"
 	"github.com/Ackberry/moth/internal/engine"
 	"github.com/Ackberry/moth/internal/mail"
@@ -33,6 +36,10 @@ type Server struct {
 	Verify        bool
 	WebhookSecret string
 	TickSecret    string
+	PublicURL     string
+	owner         access.Owner
+	shares        access.Shares
+	photoSlots    chan struct{}
 	tmpl          *template.Template
 	static        http.Handler
 }
@@ -59,6 +66,18 @@ type casePage struct {
 
 // Handler builds the routes. Call it once at startup.
 func (s *Server) Handler() (http.Handler, error) {
+	s.owner = access.Owner{Dir: s.Engine.Store.Dir()}
+	s.shares = access.Shares{Dir: filepath.Join(s.Engine.Store.Dir(), "shares")}
+	s.photoSlots = make(chan struct{}, 1)
+	if s.PublicURL != "" {
+		u, err := url.Parse(s.PublicURL)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" ||
+			u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+			(u.Scheme != "https" && !(u.Scheme == "http" && localHost(u.Hostname()))) {
+			return nil, errors.New("MOTH_PUBLIC_URL must be an HTTPS origin or a loopback HTTP origin")
+		}
+		s.PublicURL = u.Scheme + "://" + u.Host
+	}
 	funcMap := template.FuncMap{
 		"status":   statusLabel,
 		"agency":   routing.Label,
@@ -84,13 +103,23 @@ func (s *Server) Handler() (http.Handler, error) {
 		_, _ = io.WriteString(w, "ok\n")
 	})
 	mux.Handle("GET /static/", http.StripPrefix("/static/", s.static))
-	mux.HandleFunc("GET /{$}", s.home)
-	mux.HandleFunc("POST /cases", s.create)
-	mux.HandleFunc("GET /cases/{id}", s.detail)
-	mux.HandleFunc("POST /cases/{id}/submitted", s.submitted)
-	mux.HandleFunc("POST /cases/{id}/rephoto", s.rephoto)
-	mux.HandleFunc("POST /cases/{id}/demo-mail", s.demoMail)
-	mux.HandleFunc("GET /cases/{id}/photos/{which}", s.photo)
+	mux.HandleFunc("GET /login", s.loginPage)
+	mux.HandleFunc("POST /login", s.login)
+	mux.HandleFunc("POST /logout", s.ownerOnly(s.logout))
+	mux.HandleFunc("GET /{$}", s.ownerOnly(s.home))
+	mux.HandleFunc("POST /cases", s.ownerOnly(s.create))
+	mux.HandleFunc("GET /cases/{id}", s.ownerOnly(s.detail))
+	mux.HandleFunc("POST /cases/{id}/submitted", s.ownerOnly(s.submitted))
+	mux.HandleFunc("POST /cases/{id}/rephoto", s.ownerOnly(s.rephoto))
+	mux.HandleFunc("POST /cases/{id}/demo-mail", s.ownerOnly(s.demoMail))
+	mux.HandleFunc("GET /cases/{id}/photos/{which}", s.ownerOnly(s.photo))
+	mux.HandleFunc("GET /cases/{id}/shares", s.ownerOnly(s.manageShares))
+	mux.HandleFunc("POST /cases/{id}/shares/preview", s.ownerOnly(s.previewShare))
+	mux.HandleFunc("POST /cases/{id}/shares", s.ownerOnly(s.createShare))
+	mux.HandleFunc("POST /cases/{id}/shares/{share}/revoke", s.ownerOnly(s.revokeShare))
+	mux.HandleFunc("GET /cases/{id}/shares/photos/{which}", s.ownerOnly(s.previewPhoto))
+	mux.HandleFunc("GET /s/{token}", s.sharedPage)
+	mux.HandleFunc("GET /s/{token}/photos/{which}", s.sharedPhoto)
 	mux.HandleFunc("POST /webhook/agentmail", s.webhook)
 	mux.HandleFunc("POST /tick", s.tick)
 	return logRequests(mux), nil
@@ -244,7 +273,6 @@ func (s *Server) photo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
 	_, _ = w.Write(raw)
 }
 
@@ -254,20 +282,21 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
-	if s.Verify {
-		err := mail.VerifySvix(
-			s.WebhookSecret,
-			r.Header.Get("svix-id"),
-			r.Header.Get("svix-timestamp"),
-			r.Header.Get("svix-signature"),
-			body,
-			time.Now(),
-			5*time.Minute,
-		)
-		if err != nil {
-			http.Error(w, "signature rejected", http.StatusUnauthorized)
-			return
-		}
+	if !s.Verify || s.WebhookSecret == "" {
+		http.Error(w, "webhook unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if err := mail.VerifySvix(
+		s.WebhookSecret,
+		r.Header.Get("svix-id"),
+		r.Header.Get("svix-timestamp"),
+		r.Header.Get("svix-signature"),
+		body,
+		time.Now(),
+		5*time.Minute,
+	); err != nil {
+		http.Error(w, "signature rejected", http.StatusUnauthorized)
+		return
 	}
 	var env struct {
 		EventType string `json:"event_type"`
@@ -305,7 +334,11 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
-	if s.TickSecret != "" && !bearerOK(r, s.TickSecret) {
+	if s.TickSecret == "" {
+		http.Error(w, "tick unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !bearerOK(r, s.TickSecret) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -442,7 +475,8 @@ func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ww := &codeWriter{ResponseWriter: w, code: 200}
 		next.ServeHTTP(ww, r)
-		log.Printf("%s %s %d", r.Method, r.URL.Path, ww.code)
+		// Request paths can carry share credentials, including in paths normalized by the mux.
+		log.Printf("%s %d", r.Method, ww.code)
 	})
 }
 

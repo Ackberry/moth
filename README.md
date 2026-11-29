@@ -10,17 +10,26 @@ Go 1.22 or newer. No database and no API keys are required.
 
 ```bash
 cp .env.example .env
+go run ./cmd/moth owner invite
 go run ./cmd/moth
 ```
 
-Open http://127.0.0.1:8080. With `JEV_BASE_URL` and `OLLAMA_BASE_URL` empty, `MOTH_MOCK` stays true: pole-tag reading, the fixed/not-fixed call, and email drafts run in-process. Routing still calls the public ArcGIS layers.
+Open http://127.0.0.1:8080 and enter the invitation code printed by the CLI. With `JEV_BASE_URL` and `OLLAMA_BASE_URL` empty, `MOTH_MOCK` stays true: pole-tag reading, the fixed/not-fixed call, and email drafts run in-process. Routing still calls the public ArcGIS layers.
 
 ```bash
 go test ./...
 go build -o moth ./cmd/moth
 ```
 
-Cases and photos live under `DATA_DIR` (default `./data`). That directory is the persistent disk when you run this on a Sprite.
+Cases, photos, owner credentials, and share records live under `DATA_DIR` (default `./data`). That directory is the persistent disk when you run this on a Sprite.
+
+## Case access
+
+Moth has one owner. The owner can open reports, see existing cases, and update them. Run `moth owner invite` with the same `DATA_DIR` as the server. The code works once within seven days, and signing in starts a 30-day browser session. Run `moth owner revoke-all` to invalidate all outstanding owner invitations and sessions.
+
+To give a reviewer access, open a case and choose **Share**. Preview the selected fields, create a link, and copy it when Moth displays it. Anyone with the link can view the case and its shared photos for up to 14 days. The owner can revoke the link from the same case. Reviewer access survives owner sign-out and is controlled through the case’s share settings.
+
+A shared case shows the routing decision, status timeline, and before-and-after photos. Reporter email and saved agency email excerpts are separate opt-ins. Review the photos for visible personal details. Moth strips embedded metadata from shared copies. The page reflects later updates to the case. Successful page views are recorded as UTC timestamps in the corresponding `DATA_DIR/shares/*.views` file.
 
 ### Try the three sample points
 
@@ -39,9 +48,9 @@ go run ./cmd/moth seed
 go run ./cmd/moth demo-mail -case demo-fowler
 ```
 
-`seed` writes three cases labeled **Demo data**. `demo-fowler` is already several days old, so `POST /tick` will draft a follow-up for it. The case page also has **Simulate a closed email** while `MOTH_DEMO=true`. That only writes into the local case. It does not contact an agency.
+`seed` writes three cases labeled **Demo data**. `demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
 
-Set `MOTH_DEMO=false` before you point a public URL at this process if you do not want that button.
+The submission demo is a [simulated walkthrough](DEMO.md). A public interactive demo is tracked in [#13](https://github.com/Ackberry/moth/issues/13).
 
 ## How a case moves
 
@@ -130,14 +139,20 @@ sprite exec -s moth -- sprite-env services create moth \
 
 `sprite-run.sh` loads `moth.env` and execs the binary. Comma-separated `--env` is a poor place for URLs.
 
-Make the URL reachable by AgentMail and GitHub Actions. It is private by default.
+Before exposing the Sprite, set the HTTPS `MOTH_PUBLIC_URL`, configure the integration secrets, and provision the owner login. Run this from a trusted terminal and enter the printed code in the Moth sign-in page.
+
+```bash
+sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth owner invite'
+```
+
+Use a synthetic case to verify that you can sign in and share a case. After switching the Sprite URL to public, use a signed-out browser to check that the homepage goes to sign-in, the private case and photo URLs return 404, and only the shared view and its shared photos open. Verify the signed webhook and authenticated tick on the deployed service.
 
 ```bash
 sprite url update -s moth --auth public
 sprite info -s moth
 ```
 
-Public means anyone with the URL can open the UI. Set `MOTH_TICK_SECRET`, turn webhook verification on, and set `MOTH_DEMO=false` before you do this. Docs: [Sprite networking](https://docs.fly.io/sprites/concepts/networking), [Services](https://docs.fly.io/sprites/concepts/services).
+Public Sprite access exposes the application sign-in page and lets invited reviewers open valid share links. Keep share URLs out of any upstream request-path logs. Docs: [Sprite networking](https://docs.fly.io/sprites/concepts/networking), [Services](https://docs.fly.io/sprites/concepts/services).
 
 ### Connectors
 
@@ -161,7 +176,7 @@ In the AgentMail console, add a webhook for `message.received` aimed at:
 https://<sprite-host>/webhook/agentmail
 ```
 
-Copy the `whsec_...` signing secret into `AGENTMAIL_WEBHOOK_SECRET`. Moth checks `svix-id`, `svix-timestamp`, and `svix-signature` over the raw body when `AGENTMAIL_VERIFY` is true (the default once a secret is set).
+Copy the `whsec_...` signing secret into `AGENTMAIL_WEBHOOK_SECRET`. Moth requires a valid `svix-id`, `svix-timestamp`, and `svix-signature` over the raw body. The endpoint is disabled when signature verification is off or the signing secret is missing.
 
 ### GitHub Actions cron
 
@@ -170,7 +185,7 @@ Copy the `whsec_...` signing secret into `AGENTMAIL_WEBHOOK_SECRET`. Moth checks
 - `MOTH_BASE_URL` — the Sprite URL, no trailing slash
 - `MOTH_TICK_SECRET` — the same value as on the Sprite
 
-The tick lists recent threads, matches them to cases, and saves a nudge draft on the case when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h).
+The endpoint is disabled until its secret is set. The tick lists recent threads, matches them to cases, and saves a nudge draft on the case when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h).
 
 ## Configuration
 

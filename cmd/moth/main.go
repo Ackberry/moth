@@ -12,6 +12,7 @@ import (
 
 	_ "time/tzdata"
 
+	"github.com/Ackberry/moth/internal/access"
 	"github.com/Ackberry/moth/internal/ai"
 	"github.com/Ackberry/moth/internal/config"
 	"github.com/Ackberry/moth/internal/engine"
@@ -37,6 +38,10 @@ func main() {
 		if err := serve(cfg); err != nil {
 			log.Fatal(err)
 		}
+	case "owner":
+		if err := owner(cfg, args); err != nil {
+			log.Fatal(err)
+		}
 	case "seed":
 		if err := seed(cfg); err != nil {
 			log.Fatal(err)
@@ -46,8 +51,33 @@ func main() {
 			log.Fatal(err)
 		}
 	default:
-		fmt.Fprintf(os.Stderr, "usage: moth [serve|seed|demo-mail -case ID]\n")
+		fmt.Fprintf(os.Stderr, "usage: moth [serve|seed|demo-mail -case ID|owner invite|owner revoke-all]\n")
 		os.Exit(2)
+	}
+}
+
+// owner provisions the single owner's login from the host.
+func owner(cfg config.Config, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: moth owner invite|revoke-all")
+	}
+	st, err := store.Open(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	auth := access.Owner{Dir: st.Dir()}
+	switch args[0] {
+	case "invite":
+		code, err := auth.Invite(time.Now())
+		if err != nil {
+			return err
+		}
+		fmt.Println(code)
+		return nil
+	case "revoke-all":
+		return auth.RevokeAll()
+	default:
+		return fmt.Errorf("usage: moth owner invite|revoke-all")
 	}
 }
 
@@ -64,13 +94,14 @@ func serve(cfg config.Config) error {
 		Verify:        cfg.VerifyWebhook,
 		WebhookSecret: cfg.WebhookSecret,
 		TickSecret:    cfg.TickSecret,
+		PublicURL:     cfg.PublicURL,
 	}
 	h, err := s.Handler()
 	if err != nil {
 		return err
 	}
 	if cfg.TickSecret == "" {
-		log.Printf("warning: MOTH_TICK_SECRET is empty, so POST /tick is open")
+		log.Printf("warning: MOTH_TICK_SECRET is empty, so POST /tick is disabled")
 	}
 	if cfg.Demo {
 		log.Printf("demo controls are on (MOTH_DEMO=true)")
