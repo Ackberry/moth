@@ -51,9 +51,9 @@ Recorded sample points (28 Nov 2026):
 
 ## Stack
 
-Go 1.22, one binary (`cmd/moth`), cases and photos on disk under `DATA_DIR`.
+Go 1.22, service binary (`cmd/moth`), cases and photos on disk under `DATA_DIR`.
 
-- **Sprites.** Persistent microVM with a durable disk and a public URL (private by default). A request to the URL wakes the Sprite. A service started with `--http-port` starts on that request. A Sprite cannot wake itself, so scheduled work uses an outside timer: GitHub Actions cron in `.github/workflows/tick.yml` POSTs `/tick` every 15 minutes.
+- **Sprites.** Persistent microVM with a durable disk and a public URL (private by default). A request to the URL wakes the Sprite. A service started with `--http-port` starts on that request. The [Fly scheduler trial](deploy/tick/README.md) POSTs `/tick` every 15 minutes until its deadline. GitHub Actions can POST `/tick` on demand.
 - **AgentMail** through the Sprites gateway (`https://api.sprites.dev/v1/gateway/<connection_id>/`). Known gaps: webhooks cannot be created through the gateway (set one up once in the AgentMail console, pointed at `https://<sprite-host>/webhook/agentmail`); attachments are blocked; message IDs containing `=` are rejected, so Moth reads threads instead of message URLs.
 - **Jev** (TypeSafe): `POST /v1/systemone` for typed decisions and image reading (`TypeSafe-Danger-Zone-Images: true`). Pole tags are choice questions. Fixed / not fixed is one choice question over the before and after images. Needs prepaid credits.
 - **Ollama Cloud:** `POST /api/chat` with `"stream": false` for email draft text. Models run on Ollama's servers; nothing to download.

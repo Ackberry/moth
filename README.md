@@ -2,7 +2,7 @@
 
 Moth follows a reported Tampa streetlight outage until the lamp is actually on.
 
-A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. For TECO, Moth can also fill the form in a local browser. The reporter reviews and submits the report on the agency site. Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
+A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. For TECO, Moth can also fill the form in a local browser. The reporter reviews and submits the report on the agency site. Replies land in an AgentMail inbox. A tick reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
 
 ## Run locally
 
@@ -334,24 +334,18 @@ On 2026-11-29, the Linux amd64 poll recovery fixtures from `831ceae` passed on t
 
 To roll back the AgentMail rollout, disable the test webhook in AgentMail and restore the previous Fly URL authentication setting. Restore the previous environment and, if rolling back the release, the previous binary and launcher. Restart Moth and verify its health. Revoke the test connector grant if it is no longer needed. Keep the test `DATA_DIR` and its `tick.json` cursor for a later retry with the same inbox.
 
-### GitHub Actions cron
+### GitHub Actions manual tick
 
-See the [Fly scheduler trial runbook](deploy/tick/README.md) for the
-seven-day pilot and the cutover to manual dispatch after Fly validation.
-
-`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes at `:07`, `:22`, `:37`, and `:52` UTC to avoid the top-of-hour scheduling peak. Complete [AgentMail setup and verification](#agentmail-setup-and-verification) with the controlled inbox first. Deploy the binary that reports `poll_status` to the live `moth` Sprite and confirm its revision. Keep the workflow disabled during setup so a scheduled run cannot change the fixture cases.
+`.github/workflows/tick.yml` POSTs `/tick` on demand. The [Fly scheduler trial](deploy/tick/README.md) runs every 15 minutes until its configured deadline. For an isolated manual check, complete [AgentMail setup and verification](#agentmail-setup-and-verification) with the controlled inbox and ensure the Fly timer cannot reach the fixtures during the check.
 
 1. Set a long random `MOTH_TICK_SECRET` in `/home/sprite/moth.env` (mode `600`) and restart the Moth service. In GitHub, open **Settings → Secrets and variables → Actions**. Add the exact live HTTPS URL from `sprite info -s moth` as the repository secret `MOTH_BASE_URL`, and add the matching bearer secret as `MOTH_TICK_SECRET`.
 2. From outside the Sprite and without Fly credentials, send an unauthenticated `POST /tick` to that HTTPS URL. Expect Moth's `401` with body `unauthorized`. A Fly sign-in response means the request stopped at the proxy. Follow [the live URL setup](#configure-live-providers) and recheck the owner-protected routes. Moth returns `503` if its tick secret is unset.
-3. Prepare a synthetic case marked as submitted with no nudge and quiet for at least `STALE_AFTER` (default 72h). Pause the test webhook and send a fresh progress message to the controlled inbox for a separate synthetic case. Enable **Actions → Tick**, use **Run workflow**, and open the `workflow_dispatch` run. Check for HTTP `200`, `Poll: completed`, and counts consistent with the fixtures. Confirm in Moth that the message produced one case update and the stale case gained one unsent nudge draft. If a scheduled run picked up the fixtures first, record which run handled them. Re-enable the test webhook when finished.
+3. Prepare a synthetic case marked as submitted with no nudge and quiet for at least `STALE_AFTER` (default 72h). Pause the test webhook and send a fresh progress message to the controlled inbox for a separate synthetic case. In **Actions → Tick**, select **Run workflow** and open the `workflow_dispatch` run. Check for HTTP `200`, `Poll: completed`, and counts consistent with the fixtures. Confirm in Moth that the message produced one case update and the stale case gained one unsent nudge draft. Re-enable the test webhook when finished.
 4. Repeat the tick within `NUDGE_EVERY` (default 24h) and confirm the stale case still has exactly one unsent nudge. If `STALE_AFTER` is longer than `NUDGE_EVERY`, this live check covers repeated ticks under that configuration. The fixed-clock engine test also exercises the minimum gap when a case becomes stale again before the interval elapses.
-5. With the workflow on the default branch, close the app sessions and end any active `sprite exec` or console sessions. Avoid sending more test mail during this check so a callback cannot wake the Sprite first. Observe the Sprite as `warm` or `cold` in the Fly dashboard without requesting its app URL. Allow the next `schedule` run to make the first request. Check that it succeeds after the idle observation and that the fixture cases reflect the expected updates. GitHub can delay scheduled runs. [Sprite lifecycle](https://docs.sprites.dev/working-with-sprites/) · [GitHub schedule triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 The Actions summary reports HTTP status, poll outcome, and counts. `completed` can have zero messages. `skipped` means AgentMail was unconfigured, and `failed` means the poll needs a retry. Both fail the workflow. A failed poll can still leave an unsent draft on a stale case.
 
-Record the deployed revision, the manual and scheduled run links, the UTC time and idle status observed before the scheduled run, and the HTTP statuses, polling outcomes, and synthetic case event and draft counts.
-
-To roll back the schedule, disable **Actions → Tick** or run `gh workflow disable tick.yml`. Cancel any in-progress Tick run if needed. Keep the case data and polling cursor for the next rollout. [Disable or enable a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)
+Record the deployed revision, the manual run links, HTTP statuses, polling outcomes, and synthetic case event and draft counts.
 
 #### Live tick verification
 
@@ -361,7 +355,7 @@ On 2026-11-29, GitHub Actions targeted the live `moth` Sprite running a clean bu
 - The [repeat dispatch](https://github.com/Ackberry/moth/actions/runs/46295181490) returned `200` with polling completed and zero new events or drafts. The stale fixture's `updated_at` had been backdated to make it eligible under `STALE_AFTER` again while its last nudge was still within `NUDGE_EVERY`. It kept one unsent nudge. The fixture's `updated_at` was restored afterward.
 - The [poll failure drill](https://github.com/Ackberry/moth/actions/runs/46295254001) temporarily pointed the Sprite at an unavailable AgentMail endpoint. Actions reported `500` with polling failed and marked the run failed. The cursor stayed unchanged. After restoring the gateway, the [recovery dispatch](https://github.com/Ackberry/moth/actions/runs/46295285458) returned `200` with polling completed and zero new events or drafts.
 - The Sprite reported `cold` at 19:04:05 UTC. A [manual dispatch from idle](https://github.com/Ackberry/moth/actions/runs/46298758182) reached Moth at 19:04:17 UTC and returned `200` with polling completed, zero messages ingested, and zero nudges drafted.
-- Verification of GitHub's cron trigger is pending. The workflow is active on `main` and the [Tick history](https://github.com/Ackberry/moth/actions/workflows/tick.yml) has yet to show a scheduled run with the new configuration.
+- The [GitHub cron verification](https://github.com/Ackberry/moth/issues/5) ended without an observed scheduled run. The Fly trial and its verification are tracked in [issue #28](https://github.com/Ackberry/moth/issues/28).
 
 ## Configuration
 

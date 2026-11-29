@@ -24,7 +24,7 @@ Go 1.22. One module, `github.com/Ackberry/moth`. Packages stay small and named f
 | `internal/ai` | Jev / Ollama clients and mocks |
 | `internal/cases`, `internal/config`, `internal/draft`, `internal/exif` | Models, env, draft text, photo metadata |
 | `scripts/sprite-run.sh` | Sprite service entrypoint |
-| `.github/workflows/tick.yml` | Cron POST to `/tick` |
+| `.github/workflows/tick.yml` | Manual POST to `/tick` |
 
 `cmd/moth` wires dependencies and exits. Business rules live in `internal/*`. HTTP handlers stay focused on input and output.
 

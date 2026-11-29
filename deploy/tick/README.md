@@ -75,10 +75,9 @@ keeps the inbox cursor and case data.
 
 ## Activate for seven days
 
-After Fly validation, remove the `schedule` trigger from
-[`tick.yml`](../../.github/workflows/tick.yml) on the default branch. Keep
-`workflow_dispatch` and let any already-started Tick run finish before
-activating the pilot.
+Confirm that [`tick.yml`](../../.github/workflows/tick.yml) on the default
+branch has only `workflow_dispatch`. Let any already-started Tick run finish
+before activating the pilot.
 
 Record a UTC activation timestamp and its fixed deadline. The following
 prints both timestamps with exactly 168 hours between them. Stage the
@@ -100,8 +99,9 @@ PY
 
 For early rollback, stop the trial Machine with
 `fly machine stop "$TRIAL_MACHINE" --app "$TRIAL_APP"` and confirm it is
-stopped. Use manual GitHub dispatch for polling or restore the GitHub cron
-trigger if resuming automatic polling is part of the rollback.
+stopped. Use manual GitHub dispatch for polling. If early rollback calls for
+resuming automatic polling, restore the `schedule` trigger with cron
+`7,22,37,52 * * * *` to `tick.yml` and verify it on the default branch.
 
 For normal expiry, verify that the stopped Machine stays stopped, that its
 quarter-hour requests cease, and that GitHub still offers manual dispatch.
