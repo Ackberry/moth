@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,7 @@ func TestUploadFowlerThenClosedThenRephoto(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	h = signIn(t, s, h)
 	rec := postPhoto(t, h, "/cases", map[string]string{
 		"lat": "28.054591", "lon": "-82.398268",
 	}, jpegBytes(t))
@@ -134,4 +136,31 @@ func get(t *testing.T, h http.Handler, path string) string {
 		t.Fatalf("GET %s -> %d\n%s", path, rec.Code, b)
 	}
 	return string(b)
+}
+
+// signIn exercises the browser login before testing owner actions.
+func signIn(t *testing.T, s *Server, h http.Handler) http.Handler {
+	t.Helper()
+	invite, err := s.owner.Invite(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"invite": {invite}}.Encode()
+	r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form))
+	r.Header.Set("Origin", s.origin(r))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	cookies := w.Result().Cookies()
+	if w.Code != http.StatusSeeOther || len(cookies) != 1 ||
+		!cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteLaxMode {
+		t.Fatalf("owner sign-in failed with status %d", w.Code)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.AddCookie(cookies[0])
+		if r.Method == http.MethodPost && r.Header.Get("Origin") == "" {
+			r.Header.Set("Origin", s.origin(r))
+		}
+		h.ServeHTTP(w, r)
+	})
 }

@@ -28,6 +28,7 @@
 {{template "start" .}}
 <section class="lede">
   <h1>Report a streetlight that is out.</h1>
+  <form action="/logout" method="post"><button type="submit">Sign out</button></form>
   <p>Take a photo, keep the location, and Moth will look up who owns the pole: Tampa Electric, the City of Tampa, Hillsborough County, or FDOT. You get a packet you can paste into the right form. Moth then watches the inbox until someone says it is fixed, and checks a second photo.</p>
 </section>
 {{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}
