@@ -293,6 +293,8 @@ For the webhook and poll overlap check, run a manual tick after the three signed
 
 On 2026-11-29, live AgentMail confirmation, progress, and closure callbacks reached Moth through Fly and returned `204`. The case moved through **Confirmed**, **In progress**, and **Awaiting re-photo** and ended with three email events and one unsent re-photo draft. A signed unmatched delivery returned `204` and an unsigned request returned `401`. Cases stayed unchanged. Two locally signed replays of the recorded closure message ID through Fly also returned `204` and left the cases unchanged. The overlap tick returned `200` with `poll_status: completed`, `polled: 6`, and `ingested: 0`. The Linux amd64 webhook and owner-route fixtures from `831ceae` also passed on the Sprite.
 
+#### Verify manual polling and recovery
+
 Run manual ticks on the Sprite with this command. It reads the secret from `moth.env` and passes the authorization header to curl over stdin.
 
 ```bash
@@ -300,16 +302,19 @@ sprite exec -s moth -- sh -ec '
   . /home/sprite/moth.env
   printf "Authorization: Bearer %s\n" "${MOTH_TICK_SECRET:?}" |
     curl --silent --show-error --fail-with-body --max-time 90 \
+      --write-out "\nHTTP %{http_code}\n" \
       --request POST --header @- http://127.0.0.1:8080/tick
 '
 ```
 
-- **Polling alone.** Disable the test webhook and send a fresh progress email referencing the request number of a second submitted synthetic case. Run a tick and check for `ingested: 1` and one new email event on that case. Re-enable the webhook when finished. A failed inbox poll returns `500` with `poll_status: failed` and keeps the previous cursor for the next tick.
-- **Out-of-order polling.** With the test webhook disabled, use another submitted synthetic case with no request number. Send a progress message with a fresh request number, then a confirmation that includes both that number and the case ID. Wait for both to reach the inbox before running a tick. The tick should report `ingested: 2` and the case should be **In progress** with two email events. A repeat tick should report `ingested: 0`. Re-enable the webhook when finished.
+1. Disable the test webhook in AgentMail. Run a successful manual tick to establish a cursor, then read `last_poll` from `$DATA_DIR/tick.json` on the Sprite. Use the same data directory for the rest of the check.
+2. Use a fresh submitted synthetic case with no request number. Send a progress message with a fresh request number, then a confirmation with that number and the case ID. Verify that both messages reached the inbox in that order before running another tick.
+3. Back up `moth.env` privately. Temporarily point `AGENTMAIL_BASE_URL` at an unavailable connection on the same gateway and restart Moth. Leave `AGENTMAIL_INBOX_ID` set so the tick attempts the poll. Run one manual tick. Expect HTTP `500`, `poll_status: failed`, no new email events, and the same `last_poll` value.
+4. Restore the original environment and restart Moth. Run one manual tick. Expect HTTP `200`, `poll_status: completed`, and `ingested: 2`. The cursor should advance and the case should be **In progress** with two email events. A repeat tick should report `ingested: 0` with the same event count. Restore the original environment if the failure check stops early, and re-enable the test webhook when finished.
 
-Keep only status codes, case states, and event counts in verification notes.
+Keep the deployed revision, status codes, poll outcomes, whether the cursor changed, and case states and counts in verification notes. Check counts without copying inbox contents, reporter details, or secrets.
 
-On 2026-11-29, the Linux amd64 fixture tests from `c25d079` passed on the `moth` Sprite. They exercised confirmation, progress, and closure, including one unsent re-photo draft, bad signatures, unmatched mail, redelivery, and poll retry and overlap. The out-of-order fixture applied two messages in one poll and zero on replay. Live verification is pending. The Sprite's gateway list did not include AgentMail, and the Fly URL required organization authentication.
+On 2026-11-29, the Linux amd64 poll recovery fixtures from `831ceae` passed on the `moth` Sprite. With the test webhook disabled in AgentMail, the same revision polled the live inbox. With the gateway connection made temporarily unavailable, the manual tick returned `500` with `poll_status: failed`. The cursor stayed unchanged and the synthetic case stayed **Submitted** with zero email events and zero drafts. After restoring the gateway configuration, the tick returned `200`, applied both pending messages, and advanced the cursor. The case reached **In progress** with two email events and zero drafts. A repeat tick returned `200` and ingested zero. No callbacks succeeded during the polling check. After the webhook was re-enabled in AgentMail, a new signed unmatched delivery returned `204` and left the cases unchanged.
 
 To roll back the AgentMail rollout, disable the test webhook in AgentMail and restore the previous Fly URL authentication setting. Restore the previous environment and, if rolling back the release, the previous binary and launcher. Restart Moth and verify its health. Revoke the test connector grant if it is no longer needed. Keep the test `DATA_DIR` and its `tick.json` cursor for a later retry with the same inbox.
 
