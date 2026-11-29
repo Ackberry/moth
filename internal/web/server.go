@@ -374,11 +374,11 @@ func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.Engine.Tick(r.Context())
-	if err != nil {
-		http.Error(w, "tick failed", http.StatusInternalServerError)
-		return
-	}
 	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		// Keep provider and store errors out of the response consumed by Actions.
+		w.WriteHeader(http.StatusInternalServerError)
+	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(res)

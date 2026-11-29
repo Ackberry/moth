@@ -212,6 +212,10 @@ func TestInboundMailRetriesFailedSave(t *testing.T) {
 
 func TestTickNudgesStaleCase(t *testing.T) {
 	eng := testEngine(t)
+	now := eng.now()
+	firstTick := now
+	eng.Now = func() time.Time { return now }
+	eng.StaleAfter = time.Hour
 	fake := &fakeMail{}
 	eng.Mail = fake
 	old := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -229,6 +233,8 @@ func TestTickNudgesStaleCase(t *testing.T) {
 	if res.Nudged != 1 {
 		t.Fatalf("nudged = %d notes=%v", res.Nudged, res.Notes)
 	}
+	// The case is stale again, but the minimum gap still applies.
+	now = firstTick.Add(eng.NudgeEvery - time.Minute)
 	res, err = eng.Tick(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +246,7 @@ func TestTickNudgesStaleCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LastNudgeAt == nil || !got.LastNudgeAt.Equal(eng.now()) {
+	if got.LastNudgeAt == nil || !got.LastNudgeAt.Equal(firstTick) {
 		t.Fatalf("case = %+v", got)
 	}
 	assertUnsentDraft(t, fake, got.Drafts, "nudge", "streetlights@agency.example")

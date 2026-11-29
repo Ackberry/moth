@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,11 +72,26 @@ func TestPrivateRoutesAndIntegrations(t *testing.T) {
 	}
 
 	r = httptest.NewRequest(http.MethodPost, "/tick", nil)
+	r.Header.Set("Authorization", "Bearer wrong-secret")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("tick with wrong bearer secret -> %d", w.Code)
+	}
+
+	r = httptest.NewRequest(http.MethodPost, "/tick", nil)
 	r.Header.Set("Authorization", "Bearer "+s.TickSecret)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 200 {
 		t.Fatalf("authorized tick -> %d: %s", w.Code, w.Body)
+	}
+	var tick engine.TickResult
+	if err := json.Unmarshal(w.Body.Bytes(), &tick); err != nil {
+		t.Fatal(err)
+	}
+	if tick.PollStatus != engine.PollSkipped {
+		t.Fatalf("poll status = %q, want %q", tick.PollStatus, engine.PollSkipped)
 	}
 
 	const body = `{"event_type":"message.received","event_id":"integration-test","message":{"message_id":"integration-message","subject":"private-case","text":"Your streetlight repair is now closed."}}`
