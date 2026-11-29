@@ -399,20 +399,32 @@ func (e *Engine) ingest(ctx context.Context, msg Inbound) (string, bool, error) 
 	return c.ID, true, nil
 }
 
-// TickResult is what a cron hit did.
+// Poll status values distinguish an empty inbox from a skipped or failed poll.
+const (
+	PollCompleted = "completed"
+	PollSkipped   = "skipped"
+	PollFailed    = "failed"
+)
+
+// TickResult reports the polling outcome and work completed during a tick.
 type TickResult struct {
-	Polled   int      `json:"polled"`
-	Ingested int      `json:"ingested"`
-	Nudged   int      `json:"nudged"`
-	Notes    []string `json:"notes,omitempty"`
+	PollStatus string   `json:"poll_status"`
+	Polled     int      `json:"polled"`
+	Ingested   int      `json:"ingested"`
+	Nudged     int      `json:"nudged"`
+	Notes      []string `json:"notes,omitempty"`
 }
 
 // Tick polls the inbox and drafts nudges for stale cases.
 func (e *Engine) Tick(ctx context.Context) (TickResult, error) {
-	var res TickResult
+	res := TickResult{PollStatus: PollSkipped}
 	var pollErr error
 	if e.Mail != nil && e.Mail.Configured() {
+		res.PollStatus = PollCompleted
 		pollErr = e.pollInbox(ctx, &res)
+		if pollErr != nil {
+			res.PollStatus = PollFailed
+		}
 	} else {
 		res.Notes = append(res.Notes, "AgentMail is not configured; inbox poll skipped.")
 	}
@@ -450,7 +462,7 @@ func (e *Engine) Tick(ctx context.Context) (TickResult, error) {
 		c.UpdatedAt = now
 		c.Events = append(c.Events, cases.Event{At: now, Kind: "nudge", Summary: "Follow-up drafted for a stale case.", Detail: c.Drafts[len(c.Drafts)-1].Body})
 		if err := e.Store.Put(c); err != nil {
-			res.Notes = append(res.Notes, err.Error())
+			res.Notes = append(res.Notes, "Could not save a follow-up draft.")
 			continue
 		}
 		res.Nudged++

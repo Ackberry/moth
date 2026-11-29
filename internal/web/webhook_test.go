@@ -198,6 +198,9 @@ func TestAgentMailCaseLifecycleAcrossWebhookAndPoll(t *testing.T) {
 	if err := st.Put(&cases.Case{ID: otherID, Status: cases.StatusSubmitted, RequestNumber: "TEST-10002", UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.Put(&cases.Case{ID: "moth-stale", Status: cases.StatusSubmitted, UpdatedAt: now.Add(-7 * 24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
 	key := []byte("test webhook signing secret")
 	s := &Server{
 		Engine: &engine.Engine{
@@ -263,6 +266,13 @@ func TestAgentMailCaseLifecycleAcrossWebhookAndPoll(t *testing.T) {
 	if failed.Code != http.StatusInternalServerError || strings.Contains(failed.Body.String(), "private inbox response") {
 		t.Fatalf("failed tick returned status %d with an unexpected response", failed.Code)
 	}
+	var failedResult engine.TickResult
+	if err := json.Unmarshal(failed.Body.Bytes(), &failedResult); err != nil {
+		t.Fatal(err)
+	}
+	if failedResult.PollStatus != engine.PollFailed || failedResult.Nudged != 1 {
+		t.Fatalf("failed tick result = %+v, want failed poll and one saved nudge", failedResult)
+	}
 	assertCase(cases.StatusConfirmed, 1)
 	failPoll.Store(false)
 
@@ -276,8 +286,8 @@ func TestAgentMailCaseLifecycleAcrossWebhookAndPoll(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
 			t.Fatal(err)
 		}
-		if res.Polled != wantPolled || res.Ingested != wantIngested {
-			t.Fatalf("tick polled %d and ingested %d; want %d and %d", res.Polled, res.Ingested, wantPolled, wantIngested)
+		if res.PollStatus != engine.PollCompleted || res.Polled != wantPolled || res.Ingested != wantIngested || res.Nudged != 0 {
+			t.Fatalf("tick result = %+v, want completed poll, %d polled, %d ingested, zero nudged", res, wantPolled, wantIngested)
 		}
 	}
 	assertTick(2, 1)
