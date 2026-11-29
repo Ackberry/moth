@@ -2,7 +2,7 @@
 
 Moth follows a reported Tampa streetlight outage until the lamp is actually on.
 
-A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. The person submits the form (the agency sites use reCAPTCHA, and Moth never posts them). Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, Moth asks for a new photo and a vision model says `fixed` or `not_fixed`.
+A person uploads a photo and a location. Moth looks up who owns the pole, writes a packet for the right form, and stores the case. The person submits the form (the agency sites use reCAPTCHA, and Moth never posts them). Replies land in an AgentMail inbox. A cron hit every 15 minutes reads that inbox, files confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
 
 ## Run locally
 
@@ -49,7 +49,9 @@ Set `MOTH_DEMO=false` before you point a public URL at this process if you do no
 2. **Submitted.** You file the form yourself and, if the site gives you one, save the request number on the case.
 3. **Confirmed / in progress.** Inbox mail that matches the request number, the case id, or the pole id.
 4. **Awaiting re-photo.** A closure email. Upload a new picture of the same pole.
-5. **Fixed** or **not fixed.** The not-fixed result drafts a reopen note. You send that; Moth does not.
+5. **Fixed** or **not fixed.** The not-fixed result saves a reopen draft on the case.
+
+Moth saves nudges, re-photo requests, and reopen notes on the case. Nudges and reopen notes use the agency reply address when available. Re-photo requests use the reporter address if one was provided. A human reviews and sends any follow-up, including when AgentMail is configured. If Ollama fails or returns a blank draft, Moth saves the built-in template and shows a notice beside it.
 
 Mail is classified with phrases first (`closed`, `scheduled`, `request number`, and similar). Anything left over is a Jev choice question when Jev is configured.
 
@@ -147,7 +149,7 @@ Gateway shape: `https://api.sprites.dev/v1/gateway/<provider>/<connection_id>/..
 - Jev: `POST /v1/systemone` with `TypeSafe-Danger-Zone-Images: true` for photos. Pole tags are read as a row of choice questions (System One returns a choice, not free text). Fixed / not fixed is one choice question over the before and after images.
 - Ollama: `POST /api/chat` with `"stream": false`. The gateway buffers the native stream.
 
-For a private model smoke test, set `MOTH_MOCK=false` and configure only the Jev and Ollama variables. `MOTH_DEMO=true` keeps simulated closure available. Moth shows the mock verdict selector only in mock mode. If an Ollama request fails or returns an empty draft, Moth uses its built-in template.
+For a private model smoke test, set `MOTH_MOCK=false` and configure only the Jev and Ollama variables. `MOTH_DEMO=true` keeps simulated closure available. Moth shows the mock verdict selector only in mock mode.
 
 A re-photo error or an unexpected Jev verdict leaves the case at its current status so the reporter can retry. A valid `fixed` or `not_fixed` verdict updates the case and records the confidence, with no minimum confidence threshold. An unreadable pole tag lets routing proceed using location.
 
@@ -168,7 +170,7 @@ Copy the `whsec_...` signing secret into `AGENTMAIL_WEBHOOK_SECRET`. Moth checks
 - `MOTH_BASE_URL` — the Sprite URL, no trailing slash
 - `MOTH_TICK_SECRET` — the same value as on the Sprite
 
-The tick lists recent threads, matches them to cases, and drafts a nudge when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h). If AgentMail is not configured, the nudge is stored on the case and not sent.
+The tick lists recent threads, matches them to cases, and saves a nudge draft on the case when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h).
 
 ## Configuration
 
@@ -183,4 +185,3 @@ Stand-ins until the connector URLs are set (`MOTH_MOCK=true`):
 - Jev pole-tag OCR returns nothing, so type the tag or let the map decide.
 - The photo verdict treats a larger follow-up file as `fixed` (confidence 0.9) and anything else as `not_fixed` (0.8). The re-photo form can force either verdict while mocks are on.
 - Drafts use a fixed template instead of Ollama.
-- Outbound mail is skipped unless `AGENTMAIL_BASE_URL` and `AGENTMAIL_INBOX_ID` are set. The draft still shows on the case.
