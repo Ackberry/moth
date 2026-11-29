@@ -87,6 +87,40 @@ func TestTickRetriesPartialProcessingWithoutDuplicatingEvents(t *testing.T) {
 	}
 }
 
+func TestTickRevisitsUnmatchedMailAfterConfirmation(t *testing.T) {
+	eng := testEngine(t)
+	ctx := context.Background()
+	now := eng.now()
+	const id = "moth-target"
+	if err := eng.Store.Put(&cases.Case{ID: id, Status: cases.StatusSubmitted, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	messages := []mail.Message{
+		{ID: "receipt", Timestamp: now.Add(-time.Minute), Subject: id, Text: "We received your report. Request number TECO-10001."},
+		{ID: "progress", Timestamp: now.Add(-2 * time.Minute), Subject: "Status update for TECO-10001", Text: "A technician has been assigned."},
+		{ID: "unrelated", Timestamp: now.Add(-3 * time.Minute), Subject: "Status update for TECO-99999"},
+	}
+	eng.Mail = &pollMail{recent: func(context.Context, time.Time) ([]mail.Message, error) {
+		return append([]mail.Message(nil), messages...), nil
+	}}
+
+	for _, want := range []int{2, 0} {
+		res, err := eng.Tick(ctx)
+		if err != nil || res.Polled != 3 || res.Ingested != want {
+			t.Fatalf("tick polled %d, ingested %d, err = %v; want 3, %d, nil", res.Polled, res.Ingested, err, want)
+		}
+		assertPollCursor(t, eng, now)
+		c, err := eng.Store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Status != cases.StatusInProgress || c.RequestNumber != "TECO-10001" || len(c.Events) != 2 ||
+			c.Events[0].Ref != "receipt" || c.Events[1].Ref != "progress" || len(c.Drafts) != 0 {
+			t.Fatalf("status = %q, request = %q, events = %v, drafts = %d", c.Status, c.RequestNumber, c.Events, len(c.Drafts))
+		}
+	}
+}
+
 func TestTickKeepsCursorWhenCheckpointWriteFails(t *testing.T) {
 	eng := testEngine(t)
 	started := eng.now()

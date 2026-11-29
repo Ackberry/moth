@@ -288,8 +288,11 @@ sprite exec -s moth -- sh -ec '
 - **Webhook and poll overlap.** Tick should return `200`, a positive `polled` count, and `ingested: 0`. The case should still have three email events and one unsent re-photo draft.
 - **Webhook redelivery.** If the webhook has a delivery replay option, replay the same closure event and check for another `204` with the same event and draft counts. The signed fixture covers redelivery locally. [AgentMail delivery and retries](https://docs.agentmail.to/webhooks-overview)
 - **Polling alone.** Disable the test webhook and send a fresh progress email referencing the request number of a second submitted synthetic case. Run a tick and check for `ingested: 1` and one new email event on that case. Re-enable the webhook when finished. A failed inbox poll returns `500` and keeps the previous cursor for the next tick.
+- **Out-of-order polling.** With the test webhook disabled, use another submitted synthetic case with no request number. Send a progress message with a fresh request number, then a confirmation that includes both that number and the case ID. Wait for both to reach the inbox before running a tick. The tick should report `ingested: 2` and the case should be **In progress** with two email events. A repeat tick should report `ingested: 0`. Re-enable the webhook when finished.
 
 Keep only status codes, case states, and event counts in verification notes.
+
+On 2026-11-29, the Linux amd64 fixture tests from `c25d079` passed on the `moth` Sprite. They exercised confirmation, progress, and closure, including one unsent re-photo draft, bad signatures, unmatched mail, redelivery, and poll retry and overlap. The out-of-order fixture applied two messages in one poll and zero on replay. Live verification is pending. The Sprite's gateway list did not include AgentMail, and the Fly URL required organization authentication.
 
 To roll back, disable the webhook in AgentMail, clear `AGENTMAIL_BASE_URL`, `AGENTMAIL_INBOX_ID`, and `AGENTMAIL_WEBHOOK_SECRET` in the Sprite environment, then restart Moth. Revoke the Sprite’s connector grant if it no longer needs AgentMail. Keep `DATA_DIR` and its `tick.json` cursor for a later retry with the same inbox.
 
