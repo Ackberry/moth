@@ -21,11 +21,12 @@ const (
 
 // Event is one line on the case timeline.
 type Event struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	Summary string    `json:"summary"`
-	Detail  string    `json:"detail,omitempty"`
-	Ref     string    `json:"ref,omitempty"`
+	At             time.Time `json:"at"`
+	Kind           string    `json:"kind"`
+	Classification string    `json:"classification,omitempty"`
+	Summary        string    `json:"summary"`
+	Detail         string    `json:"detail,omitempty"`
+	Ref            string    `json:"ref,omitempty"`
 }
 
 // Draft is an email Moth prepared. Sent is true only when a mailer accepted it.

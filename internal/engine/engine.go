@@ -343,7 +343,7 @@ func (e *Engine) Ingest(ctx context.Context, msg Inbound) (string, error) {
 		}
 		detail += clip(msg.Body, 500)
 	}
-	c.Events = append(c.Events, cases.Event{At: now, Kind: "email", Summary: summary, Detail: detail, Ref: msg.Key})
+	c.Events = append(c.Events, cases.Event{At: now, Kind: "email", Classification: kind, Summary: summary, Detail: detail, Ref: msg.Key})
 	if err := e.Store.Put(c); err != nil {
 		return "", err
 	}

@@ -96,6 +96,7 @@
 <article class="case">
   <p class="kicker">
     <a href="/">All cases</a>
+    <a href="/cases/{{.Case.ID}}/shares">Share</a>
     {{if .Case.Demo}}<span class="pill demo">Demo data</span>{{end}}
     <span class="pill status-{{.Case.Status}}">{{status .Case.Status}}</span>
   </p>

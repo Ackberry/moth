@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ type Server struct {
 	TickSecret    string
 	PublicURL     string
 	owner         access.Owner
+	shares        access.Shares
+	photoSlots    chan struct{}
 	tmpl          *template.Template
 	static        http.Handler
 }
@@ -64,6 +67,8 @@ type casePage struct {
 // Handler builds the routes. Call it once at startup.
 func (s *Server) Handler() (http.Handler, error) {
 	s.owner = access.Owner{Dir: s.Engine.Store.Dir()}
+	s.shares = access.Shares{Dir: filepath.Join(s.Engine.Store.Dir(), "shares")}
+	s.photoSlots = make(chan struct{}, 1)
 	if s.PublicURL != "" {
 		u, err := url.Parse(s.PublicURL)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" ||
@@ -108,6 +113,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /cases/{id}/rephoto", s.ownerOnly(s.rephoto))
 	mux.HandleFunc("POST /cases/{id}/demo-mail", s.ownerOnly(s.demoMail))
 	mux.HandleFunc("GET /cases/{id}/photos/{which}", s.ownerOnly(s.photo))
+	mux.HandleFunc("GET /cases/{id}/shares", s.ownerOnly(s.manageShares))
+	mux.HandleFunc("POST /cases/{id}/shares/preview", s.ownerOnly(s.previewShare))
+	mux.HandleFunc("POST /cases/{id}/shares", s.ownerOnly(s.createShare))
+	mux.HandleFunc("POST /cases/{id}/shares/{share}/revoke", s.ownerOnly(s.revokeShare))
+	mux.HandleFunc("GET /cases/{id}/shares/photos/{which}", s.ownerOnly(s.previewPhoto))
+	mux.HandleFunc("GET /s/{token}", s.sharedPage)
+	mux.HandleFunc("GET /s/{token}/photos/{which}", s.sharedPhoto)
 	mux.HandleFunc("POST /webhook/agentmail", s.webhook)
 	mux.HandleFunc("POST /tick", s.tick)
 	return logRequests(mux), nil
@@ -463,7 +475,8 @@ func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ww := &codeWriter{ResponseWriter: w, code: 200}
 		next.ServeHTTP(ww, r)
-		log.Printf("%s %s %d", r.Method, r.URL.Path, ww.code)
+		// Request paths can carry share credentials, including in paths normalized by the mux.
+		log.Printf("%s %d", r.Method, ww.code)
 	})
 }
 
