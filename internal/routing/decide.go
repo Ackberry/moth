@@ -62,6 +62,7 @@ type Evidence struct {
 	InCity          bool
 	OnFDOT          bool
 	FDOTName        string
+	Zip             string
 	Notes           []string
 	InventoryRadius float64
 	RoadRadius      float64
@@ -80,6 +81,7 @@ type Decision struct {
 	InCity        bool
 	OnFDOT        bool
 	DistanceM     float64
+	Zip           string
 	Reason        string
 	Notes         []string
 }
@@ -188,7 +190,7 @@ func mathIsNaN(n float64) bool {
 func Decide(lon, lat float64, poleTag string, ev Evidence) Decision {
 	tag := NormalizeTag(poleTag)
 	invRadius, _ := radii(ev)
-	d := Decision{InCity: ev.InCity, OnFDOT: ev.OnFDOT, Notes: append([]string{}, ev.Notes...)}
+	d := Decision{InCity: ev.InCity, OnFDOT: ev.OnFDOT, Zip: ev.Zip, Notes: append([]string{}, ev.Notes...)}
 
 	if hit, ok := exactTECO(tag, ev.TECO); ok {
 		return finishTECOInventory(d, hit)

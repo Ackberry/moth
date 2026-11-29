@@ -97,3 +97,4 @@ footer { padding: 0 0 2rem; font-size: 0.9rem; }
   h1 { font-size: 1.6rem; }
   button { width: 100%; }
 }
+.copy-field { margin-left: 0.4rem; padding: 0.1rem 0.55rem; font-size: 0.8rem; vertical-align: baseline; }

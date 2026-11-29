@@ -77,25 +77,53 @@
     });
   }
 
+  // Packet values are spans, which have no select(), so fall back to a text selection.
+  function selectText(el) {
+    if (el.select) {
+      el.focus();
+      el.select();
+      return;
+    }
+    var range = document.createRange();
+    range.selectNodeContents(el);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var el = document.querySelector(btn.getAttribute("data-copy"));
       if (!el) return;
       var text = el.value || el.textContent || "";
-      var done = function () {
-        var previous = btn.textContent;
-        btn.textContent = "Copied";
-        setTimeout(function () { btn.textContent = previous; }, 1500);
+      // Keep the original label so repeated clicks never restore "Copied".
+      if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+      var show = function (message, ms) {
+        btn.textContent = message;
+        clearTimeout(btn.copyTimer);
+        btn.copyTimer = setTimeout(function () { btn.textContent = btn.dataset.label; }, ms);
+      };
+      // "Copied" is shown only after a confirmed write. Otherwise the value stays
+      // selected and the reporter is told which keys copy it.
+      var fallback = function () {
+        selectText(el);
+        var copied = false;
+        try {
+          copied = document.execCommand("copy");
+        } catch (e) {
+          copied = false;
+        }
+        if (copied) {
+          show("Copied", 1500);
+        } else {
+          var mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+          show(mac ? "Press ⌘C to copy" : "Press Ctrl+C to copy", 4000);
+        }
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done, function () {
-          el.focus();
-          el.select();
-        });
+        navigator.clipboard.writeText(text).then(function () { show("Copied", 1500); }, fallback);
       } else {
-        el.focus();
-        el.select();
-        done();
+        fallback();
       }
     });
   });

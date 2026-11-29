@@ -82,6 +82,16 @@ func prepareTECO(session *Session, values packet.TECOFormValues, prompt func(con
 			return err
 		}
 	}
+	// TECO's ZIP box is a number input, which fill's text-only selector skips. A blank ZIP
+	// leaves the box for the reporter, as missingDetails asks once a city is filled.
+	if strings.TrimSpace(values.Zip) != "" {
+		if err := a.ready(); err != nil {
+			return err
+		}
+		if err := a.session.Fill(tecoStep+` input:not([type="hidden"])[name="Zip"]`, values.Zip); err != nil {
+			return err
+		}
+	}
 
 	// The published form has one step. Its Send button is the final action.
 	for {

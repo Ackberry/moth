@@ -25,6 +25,9 @@ const (
 	LimitsQuery = "https://arcgis.tampagov.net/arcgis/rest/services/AdministrativeArea/TampaBoundary/FeatureServer/0/query"
 	// FDOTQuery is FDOT RCI layer 15, state roads. The server rejects non-browser user agents.
 	FDOTQuery = "https://gis.fdot.gov/arcgis/rest/services/RCI_Layers/FeatureServer/15/query"
+	// ZIPQuery is the Census TIGERweb ZIP Code Tabulation Area layer. A ZCTA matches the
+	// postal ZIP for nearly every street address and is close enough for a form's ZIP box.
+	ZIPQuery = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/PUMA_TAD_TAZ_UGA_ZCTA/MapServer/1/query"
 
 	browserUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
@@ -37,6 +40,7 @@ type Client struct {
 	Roads           string
 	Limits          string
 	FDOT            string
+	ZIP             string
 	InventoryRadius float64
 	RoadRadius      float64
 	UserAgent       string
@@ -57,6 +61,7 @@ func NewClient(inventoryRadius, roadRadius float64) *Client {
 		Roads:           RoadQuery,
 		Limits:          LimitsQuery,
 		FDOT:            FDOTQuery,
+		ZIP:             ZIPQuery,
 		InventoryRadius: inventoryRadius,
 		RoadRadius:      roadRadius,
 		UserAgent:       browserUA,
@@ -165,6 +170,21 @@ func (c *Client) Locate(ctx context.Context, lon, lat float64, poleTag string) (
 		mu.Unlock()
 		return err
 	})
+	if c.ZIP != "" {
+		// The ZIP only fills a convenience field, so a failure leaves it blank without a routing note.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// Same deadline as a layer, so the optional ZIP never outlasts the ownership lookups' budget.
+			zctx, zcancel := context.WithTimeout(ctx, layerTimeout)
+			defer zcancel()
+			if zip, err := c.zip(zctx, lon, lat); err == nil {
+				mu.Lock()
+				ev.Zip = zip
+				mu.Unlock()
+			}
+		}()
+	}
 	wg.Wait()
 	if ctx.Err() != nil {
 		return Decision{}, ctx.Err()
@@ -336,6 +356,31 @@ func (c *Client) fdot(ctx context.Context, lon, lat float64) (string, bool, erro
 		}
 	}
 	return bestName, on, nil
+}
+
+func (c *Client) zip(ctx context.Context, lon, lat float64) (string, error) {
+	q := url.Values{}
+	q.Set("where", "1=1")
+	q.Set("geometry", pointGeom(lon, lat))
+	q.Set("geometryType", "esriGeometryPoint")
+	q.Set("inSR", "4326")
+	q.Set("spatialRel", "esriSpatialRelIntersects")
+	q.Set("outFields", "ZCTA5")
+	q.Set("returnGeometry", "false")
+	body, err := c.get(ctx, c.ZIP, q)
+	if err != nil {
+		return "", err
+	}
+	feats, err := parseFeatures(body)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range feats {
+		if z := attrString(f.Attributes, "ZCTA5"); len(z) == 5 {
+			return z, nil
+		}
+	}
+	return "", nil
 }
 
 func spatial(lon, lat, radius float64) url.Values {

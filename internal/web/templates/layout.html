@@ -102,8 +102,8 @@
     {{end}}
     <p class="hint">{{.Case.Packet.Caution}}</p>
     <dl class="facts">
-      {{range .Case.Packet.Fields}}
-      <div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>
+      {{range $i, $f := .Case.Packet.Fields}}
+      <div><dt>{{$f.Label}}</dt><dd><span id="packet-field-{{$i}}">{{$f.Value}}</span>{{if $f.Value}} <button type="button" class="ghost copy-field" data-copy="#packet-field-{{$i}}" aria-label="Copy {{$f.Label}}">Copy</button>{{end}}</dd></div>
       {{end}}
     </dl>
     <label class="copy-block">Wording and fields

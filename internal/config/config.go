@@ -13,6 +13,7 @@ type Config struct {
 	Addr             string
 	DataDir          string
 	InboxEmail       string
+	OwnerName        string
 	PublicURL        string
 	Mock             bool
 	Demo             bool
@@ -43,6 +44,7 @@ func Load(envPath string) (Config, error) {
 		Addr:             ":" + getenv("PORT", "8080"),
 		DataDir:          getenv("DATA_DIR", "./data"),
 		InboxEmail:       getenv("MOTH_INBOX_EMAIL", "moth@example.com"),
+		OwnerName:        strings.TrimSpace(os.Getenv("MOTH_OWNER_NAME")),
 		PublicURL:        strings.TrimRight(os.Getenv("MOTH_PUBLIC_URL"), "/"),
 		WebhookSecret:    os.Getenv("AGENTMAIL_WEBHOOK_SECRET"),
 		TickSecret:       os.Getenv("MOTH_TICK_SECRET"),

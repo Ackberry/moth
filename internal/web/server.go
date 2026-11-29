@@ -161,6 +161,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		Lat: lat, Lon: lon, HasCoord: has,
 		PoleTag: r.FormValue("pole_tag"),
 		Email:   r.FormValue("email"),
+		Name:    r.FormValue("reporter_name"),
 		Photo:   photo,
 	})
 	if err != nil {
