@@ -122,9 +122,46 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /s/{token}/photos/{which}", s.sharedPhoto)
 	mux.HandleFunc("POST /webhook/agentmail", s.webhook)
 	mux.HandleFunc("POST /tick", s.tick)
-	// GET only, so wrong-method requests on known routes still get the mux 405.
-	mux.HandleFunc("GET /", s.notFound)
-	return logRequests(mux), nil
+	return logRequests(s.styledNotFound(mux)), nil
+}
+
+// styledNotFound swaps the mux's plain-text 404 for the HTML page. A catch-all
+// route would also catch wrong-method requests, so known routes keep the mux's
+// 405 with its Allow header.
+func (s *Server) styledNotFound(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		probe := &notFoundProbe{ResponseWriter: w}
+		mux.ServeHTTP(probe, r)
+		if probe.notFound {
+			s.notFound(w, r)
+		}
+	})
+}
+
+// notFoundProbe drops a 404 so the caller can write its own page; any other
+// status, such as 405 or a redirect, passes through unchanged.
+type notFoundProbe struct {
+	http.ResponseWriter
+	notFound bool
+}
+
+func (p *notFoundProbe) WriteHeader(code int) {
+	if code == http.StatusNotFound {
+		p.notFound = true
+		return
+	}
+	p.ResponseWriter.WriteHeader(code)
+}
+
+func (p *notFoundProbe) Write(b []byte) (int, error) {
+	if p.notFound {
+		return len(b), nil
+	}
+	return p.ResponseWriter.Write(b)
 }
 
 // Mode names the running configuration for logs and /healthz.

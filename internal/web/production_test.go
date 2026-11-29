@@ -74,3 +74,42 @@ func TestUnknownRouteGetsStyledNotFound(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteMethodAndNotFoundResponses(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Engine: &engine.Engine{Store: st}}
+	h, err := s.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		method, path string
+		wantCode     int
+		wantAllow    string
+	}{
+		{http.MethodGet, "/tick", http.StatusMethodNotAllowed, "POST"},
+		{http.MethodGet, "/webhook/agentmail", http.StatusMethodNotAllowed, "POST"},
+		{http.MethodGet, "/cases", http.StatusMethodNotAllowed, "POST"},
+		{http.MethodPut, "/tick", http.StatusMethodNotAllowed, "POST"},
+		{http.MethodGet, "/no-such-page", http.StatusNotFound, ""},
+		{http.MethodPost, "/no-such-page", http.StatusNotFound, ""},
+	} {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(tt.method, tt.path, nil))
+			if w.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d", w.Code, tt.wantCode)
+			}
+			if allow := w.Header().Get("Allow"); !strings.Contains(allow, tt.wantAllow) || (tt.wantAllow == "" && allow != "") {
+				t.Errorf("Allow = %q, want %q", allow, tt.wantAllow)
+			}
+			if tt.wantCode == http.StatusNotFound &&
+				(!strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "Page not found")) {
+				t.Errorf("404 is not the styled page: %q", w.Body)
+			}
+		})
+	}
+}
