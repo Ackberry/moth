@@ -1,0 +1,7 @@
+@import "tailwindcss" source(none);
+@source "../components";
+@source "../internal/web/templates/owner.html";
+
+@layer base {
+  :root { color-scheme: dark; }
+}
