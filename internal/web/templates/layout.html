@@ -28,6 +28,18 @@
 </html>
 {{end}}
 
+{{define "origin-rejected"}}
+{{template "start" .}}
+<section class="card">
+  <h1>Moth blocked this form</h1>
+  <p>Open Moth again and retry the form from there.</p>
+  <p><a href="/">Open Moth</a></p>
+</section>
+</main>
+</body>
+</html>
+{{end}}
+
 {{define "case"}}
 {{template "start" .}}
 {{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}
