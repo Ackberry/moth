@@ -276,16 +276,24 @@ With Fly authentication still enabled, verify in an owner session that a synthet
 
 On 2026-11-29, the clean Linux amd64 build from `831ceae878766cdfacd169c1817b2e9dc42c00c2` was deployed to `moth` and returned `200` at the local health endpoint. The AgentMail connector appeared in the Sprite gateway list and the thread-list request returned `200`. On the isolated synthetic dataset, Moth returned `200` for the case and original photo in an owner session. After the Fly URL was made public, anonymous requests to the same routes returned `404`. An unsigned callback through Fly returned Moth's `401 signature rejected`.
 
-From a controlled sender, send these messages one at a time. Check for a `204` webhook response and the expected case state before sending the next message. Replace `<case-id>` with a synthetic case marked as submitted and start with its request number blank.
+#### Verify signed delivery
+
+From a controlled sender, send these messages one at a time. Start with a fresh submitted synthetic case with a blank request number and no email events. Use a request number unique to this run. After each send, check for a `POST 204` in Moth's service log and verify the case state and counts before sending the next message. Keep other POST requests, including manual ticks, out of this window so the status can be attributed to the callback.
 
 | Subject or body | Expected result |
 | --- | --- |
 | We have received your report for case `<case-id>`. Request number TEST-10001. | The case is **Confirmed** and records `TEST-10001`. |
 | Status update for TEST-10001. A technician has been assigned. | The case is **In progress**. |
 | Request TEST-10001 is now closed. The repair is complete. | The case is **Awaiting re-photo** with an unsent re-photo draft. |
-| Status update for TEST-99999. A technician has been assigned. | No case changes. |
+| Status update for TEST-99999. A technician has been assigned. | The webhook returns `204` and cases stay unchanged. |
 
-Run a manual tick on the Sprite. The command reads the secret from `moth.env` and passes the authorization header to curl over stdin.
+After closure, the case should have three email events and one unsent re-photo draft. Repeat the unsigned POST and check for `401` and unchanged cases. If AgentMail offers delivery replay, replay the same closure event and check for another `204` with the same event and draft counts. Otherwise, send a signed test callback through Fly using the message ID already recorded for the synthetic closure. A new email with the same subject has a new message ID. Record how the replay was sent. [AgentMail delivery and retries](https://docs.agentmail.to/webhooks-overview)
+
+For the webhook and poll overlap check, run a manual tick after the three signed deliveries and before pausing the webhook. Expect HTTP `200`, `poll_status: completed`, a positive `polled` count, and `ingested: 0`. The case should still have three email events and one unsent re-photo draft.
+
+On 2026-11-29, live AgentMail confirmation, progress, and closure callbacks reached Moth through Fly and returned `204`. The case moved through **Confirmed**, **In progress**, and **Awaiting re-photo** and ended with three email events and one unsent re-photo draft. A signed unmatched delivery returned `204` and an unsigned request returned `401`. Cases stayed unchanged. Two locally signed replays of the recorded closure message ID through Fly also returned `204` and left the cases unchanged. The overlap tick returned `200` with `poll_status: completed`, `polled: 6`, and `ingested: 0`. The Linux amd64 webhook and owner-route fixtures from `831ceae` also passed on the Sprite.
+
+Run manual ticks on the Sprite with this command. It reads the secret from `moth.env` and passes the authorization header to curl over stdin.
 
 ```bash
 sprite exec -s moth -- sh -ec '
@@ -296,8 +304,6 @@ sprite exec -s moth -- sh -ec '
 '
 ```
 
-- **Webhook and poll overlap.** Tick should return `200`, a positive `polled` count, and `ingested: 0`. The case should still have three email events and one unsent re-photo draft.
-- **Webhook redelivery.** If the webhook has a delivery replay option, replay the same closure event and check for another `204` with the same event and draft counts. The signed fixture covers redelivery locally. [AgentMail delivery and retries](https://docs.agentmail.to/webhooks-overview)
 - **Polling alone.** Disable the test webhook and send a fresh progress email referencing the request number of a second submitted synthetic case. Run a tick and check for `ingested: 1` and one new email event on that case. Re-enable the webhook when finished. A failed inbox poll returns `500` with `poll_status: failed` and keeps the previous cursor for the next tick.
 - **Out-of-order polling.** With the test webhook disabled, use another submitted synthetic case with no request number. Send a progress message with a fresh request number, then a confirmation that includes both that number and the case ID. Wait for both to reach the inbox before running a tick. The tick should report `ingested: 2` and the case should be **In progress** with two email events. A repeat tick should report `ingested: 0`. Re-enable the webhook when finished.
 
