@@ -35,6 +35,7 @@ type Server struct {
 	Inbox         string
 	Verify        bool
 	WebhookSecret string
+	WebhookInbox  string
 	TickSecret    string
 	PublicURL     string
 	owner         access.Owner
@@ -339,6 +340,11 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg := env.Message
+	// A signed event can still belong to a different inbox if the webhook was scoped too broadly.
+	if s.WebhookInbox != "" && msg.InboxID != s.WebhookInbox {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if strings.TrimSpace(msg.ID) == "" {
 		http.Error(w, "missing message ID", http.StatusBadRequest)
 		return

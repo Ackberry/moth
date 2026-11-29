@@ -56,6 +56,8 @@ func TestAgentMailWebhook(t *testing.T) {
 		{"bad signature", body, true, http.StatusUnauthorized, cases.StatusSubmitted, 0},
 		{"missing message ID", strings.Replace(body, "<closure=1@example.test>", "", 1), false, http.StatusBadRequest, cases.StatusSubmitted, 0},
 		{"unrelated event type", strings.Replace(body, "message.received", "message.received.spam", 1), false, http.StatusNoContent, cases.StatusSubmitted, 0},
+		{"another inbox", strings.Replace(body, "moth@example.test", "other@example.test", 1), false, http.StatusNoContent, cases.StatusSubmitted, 0},
+		{"missing inbox ID", strings.Replace(body, `"inbox_id": "moth@example.test",`, "", 1), false, http.StatusNoContent, cases.StatusSubmitted, 0},
 		{"unmatched message", strings.Replace(body, "Status for TECO-10001", "Status for TECO-99999", 1), false, http.StatusNoContent, cases.StatusSubmitted, 0},
 		{"signed delivery", body, false, http.StatusNoContent, cases.StatusAwaitingPhoto, 1},
 		{"signed retry", body, false, http.StatusNoContent, cases.StatusAwaitingPhoto, 1},
@@ -99,7 +101,7 @@ func TestAgentMailWebhookUpgradesLegacyEventReference(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	const body = `{"event_type":"message.received","event_id":"evt-closure","message":{"message_id":"msg-closure","subject":"moth-webhook is now closed"}}`
+	const body = `{"event_type":"message.received","event_id":"evt-closure","message":{"inbox_id":"moth@example.test","message_id":"msg-closure","subject":"moth-webhook is now closed"}}`
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, signedAgentMailRequest(key, "legacy-retry", body))
 	if w.Code != http.StatusNoContent {
@@ -128,6 +130,7 @@ func agentMailWebhookHandler(t *testing.T) (*store.Store, []byte, http.Handler) 
 		Engine:        &engine.Engine{Store: st},
 		Verify:        true,
 		WebhookSecret: "whsec_" + base64.StdEncoding.EncodeToString(key),
+		WebhookInbox:  "moth@example.test",
 	}
 	h, err := s.Handler()
 	if err != nil {
