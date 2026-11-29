@@ -362,6 +362,8 @@ On 2026-11-29, GitHub Actions targeted the live `moth` Sprite running a clean bu
 
 ## Configuration
 
+`GET /healthz` returns JSON such as `{"status":"ok","mode":"production","mock":false}`. It reports flags only, never paths or secrets, so use it to confirm the running mode after a deploy.
+
 See `.env.example`. Everything is an environment variable. A `.env` file in the working directory is loaded only for keys that are not already set.
 
 ## What is real, and what is a stand-in

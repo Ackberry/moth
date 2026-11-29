@@ -22,7 +22,7 @@ func (s *Server) ownerOnly(next http.HandlerFunc) http.HandlerFunc {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
 				return
 			}
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return
 		}
 		if r.Method == http.MethodPost && !s.sameOrigin(r) {
