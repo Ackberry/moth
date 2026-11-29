@@ -366,11 +366,8 @@ type fakeMail struct {
 }
 
 func (f *fakeMail) Configured() bool { return true }
-func (f *fakeMail) Recent(context.Context, time.Time) ([]mail.Thread, error) {
+func (f *fakeMail) RecentMessages(context.Context, time.Time) ([]mail.Message, error) {
 	return nil, nil
-}
-func (f *fakeMail) ThreadText(context.Context, string) (string, string, string, error) {
-	return "", "", "", nil
 }
 func (f *fakeMail) Send(_ context.Context, to, subject, _ string) error {
 	f.sent = append(f.sent, to+" "+subject)

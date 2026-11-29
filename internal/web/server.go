@@ -342,7 +342,7 @@ func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Engine.Tick(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "tick failed", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
