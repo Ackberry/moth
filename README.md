@@ -287,7 +287,7 @@ sprite exec -s moth -- sh -ec '
 
 - **Webhook and poll overlap.** Tick should return `200`, a positive `polled` count, and `ingested: 0`. The case should still have three email events and one unsent re-photo draft.
 - **Webhook redelivery.** If the webhook has a delivery replay option, replay the same closure event and check for another `204` with the same event and draft counts. The signed fixture covers redelivery locally. [AgentMail delivery and retries](https://docs.agentmail.to/webhooks-overview)
-- **Polling alone.** Disable the test webhook and send a fresh progress email referencing the request number of a second submitted synthetic case. Run a tick and check for `ingested: 1` and one new email event on that case. Re-enable the webhook when finished. A failed inbox poll returns `500` and keeps the previous cursor for the next tick.
+- **Polling alone.** Disable the test webhook and send a fresh progress email referencing the request number of a second submitted synthetic case. Run a tick and check for `ingested: 1` and one new email event on that case. Re-enable the webhook when finished. A failed inbox poll returns `500` with `poll_status: failed` and keeps the previous cursor for the next tick.
 - **Out-of-order polling.** With the test webhook disabled, use another submitted synthetic case with no request number. Send a progress message with a fresh request number, then a confirmation that includes both that number and the case ID. Wait for both to reach the inbox before running a tick. The tick should report `ingested: 2` and the case should be **In progress** with two email events. A repeat tick should report `ingested: 0`. Re-enable the webhook when finished.
 
 Keep only status codes, case states, and event counts in verification notes.
@@ -298,12 +298,19 @@ To roll back, disable the webhook in AgentMail, clear `AGENTMAIL_BASE_URL`, `AGE
 
 ### GitHub Actions cron
 
-`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes. Add two repository secrets:
+`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes. Complete [AgentMail setup and verification](#agentmail-setup-and-verification) with the controlled inbox first. Deploy the binary that reports `poll_status` to the live `moth` Sprite and confirm its revision. Keep the workflow disabled during setup so a scheduled run cannot change the fixture cases.
 
-- `MOTH_BASE_URL` — the Sprite URL, no trailing slash
-- `MOTH_TICK_SECRET` — the same value as on the Sprite
+1. Set a long random `MOTH_TICK_SECRET` in `/home/sprite/moth.env` (mode `600`) and restart the Moth service. In GitHub, open **Settings → Secrets and variables → Actions**. Add the exact live HTTPS URL from `sprite info -s moth` as the repository secret `MOTH_BASE_URL`, and add the matching bearer secret as `MOTH_TICK_SECRET`.
+2. From outside the Sprite and without Fly credentials, send an unauthenticated `POST /tick` to that HTTPS URL. Expect Moth's `401` with body `unauthorized`. A Fly sign-in response means the request stopped at the proxy. Follow [the live URL setup](#configure-live-providers) and recheck the owner-protected routes. Moth returns `503` if its tick secret is unset.
+3. Prepare a synthetic case marked as submitted with no nudge and quiet for at least `STALE_AFTER` (default 72h). Pause the test webhook and send a fresh progress message to the controlled inbox for a separate synthetic case. Enable **Actions → Tick**, use **Run workflow**, and open the `workflow_dispatch` run. Check for HTTP `200`, `Poll: completed`, and counts consistent with the fixtures. Confirm in Moth that the message produced one case update and the stale case gained one unsent nudge draft. If a scheduled run picked up the fixtures first, record which run handled them. Re-enable the test webhook when finished.
+4. Repeat the tick within `NUDGE_EVERY` (default 24h) and confirm the stale case still has exactly one unsent nudge. If `STALE_AFTER` is longer than `NUDGE_EVERY`, this live check covers repeated ticks under that configuration. The fixed-clock engine test also exercises the minimum gap when a case becomes stale again before the interval elapses.
+5. With the workflow on the default branch, close the app sessions and end any active `sprite exec` or console sessions. Avoid sending more test mail during this check so a callback cannot wake the Sprite first. Observe the Sprite as `warm` or `cold` in the Fly dashboard without requesting its app URL. Allow the next `schedule` run to make the first request. Check that it succeeds after the idle observation and that the fixture cases reflect the expected updates. GitHub can delay scheduled runs. [Sprite lifecycle](https://docs.sprites.dev/working-with-sprites/) · [GitHub schedule triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
-The endpoint is disabled until its secret is set. The tick reads individual messages from recent threads and shares message-ID deduplication with the webhook. It also saves a nudge draft when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h).
+The Actions summary reports HTTP status, poll outcome, and counts. `completed` can have zero messages. `skipped` means AgentMail was unconfigured, and `failed` means the poll needs a retry. Both fail the workflow. A failed poll can still leave an unsent draft on a stale case.
+
+Record the deployed revision, the manual and scheduled run links, the UTC time and idle status observed before the scheduled run, and the HTTP statuses, polling outcomes, and synthetic case event and draft counts.
+
+To roll back the schedule, disable **Actions → Tick** or run `gh workflow disable tick.yml`. Cancel any in-progress Tick run if needed. Keep the case data and polling cursor for the next rollout. [Disable or enable a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)
 
 ## Configuration
 
