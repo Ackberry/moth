@@ -23,6 +23,20 @@ go build -o moth ./cmd/moth
 
 Cases, photos, owner credentials, and share records live under `DATA_DIR` (default `./data`). That directory is the persistent disk when you run this on a Sprite.
 
+### Edit the invite page
+
+The Go template lives in `internal/web/templates/owner.html`. The Glyph Swell component lives in `components/ui`, the shared location for reusable shadcn-style components. `components.json` maps the shadcn CLI to that folder and to the Tailwind entry point, `styles/invite.css`. TypeScript resolves the same `@/components/ui` alias through `tsconfig.json`.
+
+With Node.js 20 or newer, install the locked React, Tailwind, and TypeScript dependencies and regenerate the assets after editing the template, component, or stylesheet:
+
+```bash
+npm ci
+npm run typecheck
+npm run build
+```
+
+Commit the regenerated `internal/web/static/invite.css` and `internal/web/static/invite.js`. Go embeds these files so the server builds and runs without Node.js. To install another shadcn component, run `npx shadcn@latest add <component>` from the repository root. See the [shadcn manual setup](https://ui.shadcn.com/docs/installation/manual) and [Tailwind CLI setup](https://tailwindcss.com/docs/installation/tailwind-cli).
+
 ## Case access
 
 Moth has one owner. The owner can open reports, see existing cases, and update them. Run `moth owner invite` with the same `DATA_DIR` as the server. The code works once within seven days, and signing in starts a 30-day browser session. Run `moth owner revoke-all` to invalidate all outstanding owner invitations and sessions.

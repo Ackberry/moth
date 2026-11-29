@@ -1,0 +1,20 @@
+{
+  "name": "moth-invite-frontend",
+  "private": true,
+  "scripts": {
+    "build": "esbuild components/invite-background.tsx --bundle --minify --legal-comments=eof --outfile=internal/web/static/invite.js && tailwindcss -i styles/invite.css -o internal/web/static/invite.css --minify",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
+  }
+}

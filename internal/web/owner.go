@@ -34,12 +34,13 @@ func (s *Server) ownerOnly(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, _ *http.Request) {
-	privateHeaders(w)
+	ownerHeaders(w)
 	s.render(w, "login", page{Title: "Owner sign-in · Moth"})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	privateHeaders(w)
+	ownerHeaders(w)
+	w.Header().Add("Vary", "Accept")
 	if !s.sameOrigin(r) {
 		http.Error(w, "origin rejected", http.StatusForbidden)
 		return
@@ -50,11 +51,17 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := strings.TrimSpace(r.PostForm.Get("invite"))
+	inPlace := r.Header.Get("Accept") == "text/plain"
 	token, err := s.owner.Redeem(code, time.Now())
 	if errors.Is(err, access.ErrInvalid) {
+		const message = "This invitation is invalid or expired."
+		if inPlace {
+			http.Error(w, message, http.StatusUnauthorized)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, "login", page{Title: "Owner sign-in · Moth", Error: "This invitation is invalid or expired."})
+		s.render(w, "login", page{Title: "Owner sign-in · Moth", Error: message})
 		return
 	}
 	if err != nil {
@@ -62,6 +69,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setOwnerCookie(w, r, token, int(access.SessionLifetime.Seconds()))
+	if inPlace {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -101,6 +112,12 @@ func localHost(host string) bool {
 
 func (s *Server) sameOrigin(r *http.Request) bool {
 	return r.Header.Get("Origin") == s.origin(r)
+}
+
+// ownerHeaders keeps the Origin on same-origin form posts and suppresses referrers to other sites.
+func ownerHeaders(w http.ResponseWriter) {
+	privateHeaders(w)
+	w.Header().Set("Referrer-Policy", "same-origin")
 }
 
 func privateHeaders(w http.ResponseWriter) {

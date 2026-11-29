@@ -2,3 +2,5 @@
 /moth
 .env
 *.exe
+
+/node_modules/
