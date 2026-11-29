@@ -2,19 +2,27 @@ package forms
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 
+	"github.com/Ackberry/moth/internal/access"
+	"github.com/Ackberry/moth/internal/cases"
+	"github.com/Ackberry/moth/internal/engine"
 	"github.com/Ackberry/moth/internal/packet"
 	"github.com/Ackberry/moth/internal/routing"
+	"github.com/Ackberry/moth/internal/store"
+	"github.com/Ackberry/moth/internal/web"
 )
 
 func TestAssistTECORejectsUnsupportedAgency(t *testing.T) {
@@ -65,7 +73,8 @@ func TestTECOBrowserAdapter(t *testing.T) {
 				Lon:        -82.398268,
 				Decision:   routing.Decision{Agency: routing.AgencyTECO, PoleID: tt.pole, Location: address},
 			})
-			values, ok := p.TECOValues()
+			download := downloadSavedTECOCase(t, p)
+			values, ok := download.TECOValues()
 			if !ok {
 				t.Fatal("TECO packet was rejected")
 			}
@@ -142,11 +151,75 @@ func TestTECOBrowserAdapter(t *testing.T) {
 			if err := s.Fill(`[name="City"]`, "another city"); !errors.Is(err, errHandoff) {
 				t.Errorf("fill after review returned %v", err)
 			}
+			var correctedCity string
+			if err := chromedp.Run(s.ctx,
+				chromedp.SetValue(`[name="City"]:read-write`, "Temple Terrace", chromedp.ByQuery),
+				chromedp.Value(`[name="City"]`, &correctedCity, chromedp.ByQuery),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if correctedCity != "Temple Terrace" {
+				t.Errorf("reporter's review edit did not stick: %q", correctedCity)
+			}
 			if got := submissions.Load(); got != 0 {
 				t.Fatalf("assistance submitted %d report(s)", got)
 			}
 		})
 	}
+}
+
+// downloadSavedTECOCase exercises the private case page and the packet export
+// before passing the same JSON data the local helper reads to the form adapter.
+func downloadSavedTECOCase(t *testing.T, p packet.Packet) packet.Packet {
+	t.Helper()
+	const casePath = "/cases/teco-fixture"
+	const packetPath = casePath + "/teco-packet"
+
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Put(&cases.Case{ID: "teco-fixture", Agency: routing.AgencyTECO, Status: cases.StatusReady, Packet: p}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := (&web.Server{Engine: &engine.Engine{Store: st}}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite, err := (access.Owner{Dir: st.Dir()}).Invite(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{"invite": {invite}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://"+req.Host)
+	login := httptest.NewRecorder()
+	h.ServeHTTP(login, req)
+	cookies := login.Result().Cookies()
+	if login.Code != http.StatusSeeOther || len(cookies) != 1 {
+		t.Fatalf("case owner sign-in returned %d", login.Code)
+	}
+
+	pageReq := httptest.NewRequest(http.MethodGet, casePath, nil)
+	pageReq.AddCookie(cookies[0])
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, pageReq)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `href="`+packetPath+`"`) {
+		t.Fatalf("case page returned %d or lacked the filing packet link", page.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, packetPath, nil)
+	req.AddCookie(cookies[0])
+	download := httptest.NewRecorder()
+	h.ServeHTTP(download, req)
+	if download.Code != http.StatusOK {
+		t.Fatalf("filing packet download returned %d", download.Code)
+	}
+	var report packet.Packet
+	if err := json.Unmarshal(download.Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	return report
 }
 
 func TestTECOLeavesChangedFormForManualFiling(t *testing.T) {

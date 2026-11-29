@@ -62,6 +62,7 @@ type casePage struct {
 	Case       *cases.Case
 	MapURL     string
 	PacketText string
+	AssistTECO bool
 }
 
 // Handler builds the routes. Call it once at startup.
@@ -109,6 +110,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /{$}", s.ownerOnly(s.home))
 	mux.HandleFunc("POST /cases", s.ownerOnly(s.create))
 	mux.HandleFunc("GET /cases/{id}", s.ownerOnly(s.detail))
+	mux.HandleFunc("GET /cases/{id}/teco-packet", s.ownerOnly(s.downloadTECOPacket))
 	mux.HandleFunc("POST /cases/{id}/submitted", s.ownerOnly(s.submitted))
 	mux.HandleFunc("POST /cases/{id}/rephoto", s.ownerOnly(s.rephoto))
 	mux.HandleFunc("POST /cases/{id}/demo-mail", s.ownerOnly(s.demoMail))
@@ -182,6 +184,31 @@ func (s *Server) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderCase(w, c, "")
+}
+
+// downloadTECOPacket gives the local helper the filing packet without exporting the case.
+func (s *Server) downloadTECOPacket(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.load(w, r)
+	if !ok {
+		return
+	}
+	if !canAssistTECO(c) {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := json.MarshalIndent(c.Packet, "", "  ")
+	if err != nil {
+		http.Error(w, "could not prepare the filing packet", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="moth-teco-%s.json"`, r.PathValue("id")))
+	_, _ = w.Write(append(body, '\n'))
+}
+
+// canAssistTECO offers assisted filing for cases awaiting their initial report.
+func canAssistTECO(c *cases.Case) bool {
+	return c.Status == cases.StatusReady && c.Agency == routing.AgencyTECO && c.Packet.Agency == routing.AgencyTECO
 }
 
 func (s *Server) submitted(w http.ResponseWriter, r *http.Request) {
@@ -370,6 +397,7 @@ func (s *Server) renderCase(w http.ResponseWriter, c *cases.Case, msg string) {
 		Case:       c,
 		MapURL:     fmt.Sprintf("https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=18/%f/%f", c.Lat, c.Lon, c.Lat, c.Lon),
 		PacketText: c.Packet.Text(),
+		AssistTECO: canAssistTECO(c),
 	})
 }
 

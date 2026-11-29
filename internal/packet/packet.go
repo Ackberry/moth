@@ -10,7 +10,8 @@ import (
 
 const (
 	// TECOFormURL is the official TECO streetlight outage form.
-	TECOFormURL = "https://www.tampaelectric.com/forms/residential/streetlightout/"
+	TECOFormURL = tecoForm
+	tecoForm    = "https://www.tampaelectric.com/forms/residential/streetlightout/"
 	tampaForm   = "https://www.tampa.gov/service/street-light-out-city-limits"
 	countyURL   = "https://hcfl.gov/departments/public-works"
 	fdotURL     = "https://www.fdot.gov/maintenance"
@@ -46,26 +47,29 @@ type Input struct {
 // Build writes the form fields and the wording. A City POLEID is never placed in the TECO pole field.
 func Build(in Input) Packet {
 	d := in.Decision
-	if d.Agency == routing.AgencyTECO && routing.IsCityPoleID(d.PoleID) {
-		d.Notes = append(d.Notes, "Removed city pole tag "+d.PoleID+" from the TECO pole field.")
-		d.PoleID = ""
+	if d.Agency == routing.AgencyTECO {
+		d.PoleID = routing.NormalizeTag(d.PoleID)
+		if !routing.IsTECOGrid(d.PoleID) {
+			d.PoleID = ""
+		}
 	}
 	p := Packet{
 		Agency:      d.Agency,
 		AgencyLabel: routing.Label(d.Agency),
-		Caution:     "Moth does not submit this. The agency forms use reCAPTCHA, so a person has to send it. Put the agent inbox in the contact email so the reply comes back here.",
+		Caution:     "Review the form and complete any CAPTCHA before you submit. Use the agent inbox as the contact email so replies come back to Moth.",
 	}
 	where := locationLine(d, in.Lat, in.Lon)
 	pole := strings.TrimSpace(d.PoleID)
-	hasPole := pole != ""
 
 	switch d.Agency {
 	case routing.AgencyTECO:
 		p.FormName = "TECO streetlight outage"
-		p.FormURL = TECOFormURL
+		p.FormURL = tecoForm
 		yesNo := "No"
-		if hasPole {
+		if pole != "" {
 			yesNo = "Yes"
+		} else {
+			p.Caution += " Leave the TECO pole-number box empty. Use the location field to identify the light."
 		}
 		p.Fields = []Field{
 			{tecoFirstName, "Moth"},
@@ -79,16 +83,13 @@ func Build(in Input) Packet {
 			{tecoProblem, "Light stays off"},
 			{tecoExplanation, wording(in, d, where)},
 			{"Identification number listed on the pole", yesNo},
-			{tecoPoleID, poleOrBlank(pole)},
-			{tecoLocationWithoutPole, where},
-			{tecoAddress, d.Location},
-			{tecoCity, "Tampa"},
-			{tecoState, "FL"},
+			{"Pole ID", pole},
+			{"Location if there is no pole number", where},
+			{"Address", d.Location},
+			{"City", "Tampa"},
+			{"State", "FL"},
 			{"Zip", "Fill from the map if the form insists on one."},
-			{tecoAccess, "There are no obstructions that will prevent Tampa Electric from accessing the light"},
-		}
-		if !hasPole {
-			p.Caution += " Leave the TECO pole-number box empty. Do not type a City pole tag such as FW56 into that box."
+			{"Access", "There are no obstructions that will prevent Tampa Electric from accessing the light"},
 		}
 	case routing.AgencyTampa:
 		p.FormName = "Street Light Out in City Limits"

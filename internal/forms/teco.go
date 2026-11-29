@@ -14,7 +14,7 @@ const (
 	tecoStep       = tecoForm + ` section[data-f-type="step"][data-f-stepindex="0"]`
 	tecoSend       = `button[type="submit"][data-f-element-name="__field_13700"]`
 	tecoOtherIssue = "Other please explain"
-	captchaPrompt  = "Complete the CAPTCHA in the open browser tab, then confirm here to continue."
+	captchaPrompt  = "Complete the CAPTCHA in the open browser tab."
 )
 
 // AssistTECO prepares the official TECO form and prompts the reporter to take
@@ -92,7 +92,7 @@ func prepareTECO(session *Session, values packet.TECOFormValues, prompt func(con
 		if err != nil || len(missing) == 0 {
 			return err
 		}
-		message := "In the open TECO form, enter or correct " + strings.Join(missing, ", ") + ". Confirm here when ready."
+		message := "In the open TECO form, enter or correct " + strings.Join(missing, ", ") + "."
 		if err := a.pause(message); err != nil {
 			return err
 		}

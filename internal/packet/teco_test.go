@@ -18,6 +18,7 @@ func TestTECOValuesFromNewPacket(t *testing.T) {
 		wantWhere string
 	}{
 		{name: "ten-digit grid", pole: "2714845261", wantPole: "2714845261"},
+		{name: "grid formatted with a dash", pole: "2714-845261", wantPole: "2714845261"},
 		{name: "six-digit grid with leading zero", pole: "001234", wantPole: "001234"},
 		{name: "no pole number", wantWhere: where},
 		{name: "city pole", pole: "FW56", wantWhere: where},

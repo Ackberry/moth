@@ -1,12 +1,8 @@
 package packet
 
-import (
-	"strings"
+import "github.com/Ackberry/moth/internal/routing"
 
-	"github.com/Ackberry/moth/internal/routing"
-)
-
-// These labels are shared with Build because they are the keys stored in existing packets.
+// These labels are the keys stored in existing packets.
 const (
 	tecoFirstName           = "First name"
 	tecoLastName            = "Last name"
@@ -65,9 +61,8 @@ func (p Packet) TECOValues() (TECOFormValues, bool) {
 		State:        p.FieldValue(tecoState),
 		Access:       p.FieldValue(tecoAccess),
 	}
-	// Use the grid itself to choose the pole branch because older packets can contain
-	// a display placeholder in Pole ID.
-	pole := strings.TrimSpace(p.FieldValue(tecoPoleID))
+	// Older packets can contain a formatted grid or a display placeholder.
+	pole := routing.NormalizeTag(p.FieldValue(tecoPoleID))
 	if routing.IsTECOGrid(pole) {
 		values.PoleID = pole
 	} else {
