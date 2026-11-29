@@ -491,18 +491,37 @@ func (e *Engine) pollInbox(ctx context.Context, res *TickResult) error {
 	slices.SortStableFunc(messages, func(a, b mail.Message) int {
 		return a.Timestamp.Compare(b.Timestamp)
 	})
-	for _, msg := range messages {
+	ingest := func(msg mail.Message) (string, error) {
 		if strings.TrimSpace(msg.ID) == "" {
-			return errors.New("inbox poll returned a message without an ID")
+			return "", errors.New("inbox poll returned a message without an ID")
 		}
-		_, applied, err := e.ingest(ctx, Inbound{
+		id, applied, err := e.ingest(ctx, Inbound{
 			Key: msg.ID, From: msg.From, Subject: msg.Subject, Body: msg.Body(), When: msg.Timestamp,
 		})
 		if err != nil {
-			return fmt.Errorf("process polled message: %w", err)
+			return "", fmt.Errorf("process polled message: %w", err)
 		}
 		if applied {
 			res.Ingested++
+		}
+		return id, nil
+	}
+	var unmatched []mail.Message
+	for _, msg := range messages {
+		id, err := ingest(msg)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			unmatched = append(unmatched, msg)
+		}
+	}
+	// A later message may have supplied the request number for an earlier reply.
+	if res.Ingested > 0 {
+		for _, msg := range unmatched {
+			if _, err := ingest(msg); err != nil {
+				return err
+			}
 		}
 	}
 	if started.After(state.LastPoll) {
