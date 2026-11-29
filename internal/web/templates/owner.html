@@ -14,11 +14,11 @@
     <p class="text-sm font-medium tracking-widest text-neutral-400">MOTH</p>
     <h1 id="login-title" class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Owner sign-in</h1>
     <p class="mt-3 text-sm leading-relaxed text-neutral-300">Track Tampa streetlight repairs.</p>
-    <form class="mt-8 grid gap-3" method="post" action="/login">
+    <form id="invite-form" class="mt-8 grid gap-3" method="post" action="/login">
       <label class="text-sm" for="invite">Invitation code</label>
       <input class="min-h-12 w-full rounded border border-neutral-500 bg-black px-3 text-center text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" id="invite" name="invite" required autocomplete="off" autocapitalize="none" spellcheck="false"{{if .Error}} aria-invalid="true" aria-describedby="invite-error"{{end}}>
-      {{if .Error}}<p id="invite-error" class="text-sm text-neutral-200" role="alert">{{.Error}}</p>{{end}}
-      <button class="mt-1 min-h-12 cursor-pointer rounded bg-white px-4 font-semibold text-black hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" type="submit">Sign in</button>
+      <p id="invite-error" class="text-sm text-neutral-200" role="alert"{{if not .Error}} hidden{{end}}>{{.Error}}</p>
+      <button class="mt-1 min-h-12 cursor-pointer rounded bg-white px-4 font-semibold text-black hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-wait disabled:opacity-70" type="submit">Sign in</button>
     </form>
   </section>
 </main>
