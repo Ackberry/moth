@@ -78,49 +78,36 @@ Unit tests replay recorded responses for the three points above. They do not cal
 
 The filesystem on a Sprite is a normal ext4 disk and it survives pause and cold boot. Put `DATA_DIR` somewhere on that disk (`$HOME/moth-data` is fine). A process you started by hand does not survive a cold boot, so run Moth as a service. The Sprite URL routes to the service port.
 
-Install the CLI and sign in: [Sprites quickstart](https://docs.fly.io/sprites/quickstart).
+Install the CLI and sign in to the intended Fly.io organization. Create `moth` once and confirm that its URL uses Sprite authentication. [Sprites quickstart](https://docs.fly.io/sprites/quickstart)
 
 ```bash
 curl -fsSL https://sprites.dev/install.sh | sh
 sprite login
-sprite create moth
-sprite use moth
+sprite create --skip-console moth
+sprite info -s moth
 ```
 
 Build a Linux binary and copy it over. The binary is static (pure Go).
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o moth ./cmd/moth
-sprite exec -s moth -- mkdir -p /home/sprite
-# sprite exec passes the binary on stdin.
-sprite exec -s moth -- tee /home/sprite/moth >/dev/null < moth
-sprite exec -s moth -- tee /home/sprite/sprite-run.sh >/dev/null < scripts/sprite-run.sh
+sprite file push -s moth ./moth /home/sprite/moth
+sprite file push -s moth ./scripts/sprite-run.sh /home/sprite/sprite-run.sh
 sprite exec -s moth -- chmod +x /home/sprite/moth /home/sprite/sprite-run.sh
 ```
 
-On the Sprite, create `/home/sprite/moth.env` from `.env.example`. Set at least:
+For the private mock deployment, create `/home/sprite/moth.env` with file mode `600`. Replace the tick secret placeholder with a locally generated random value. Turning on webhook verification with an empty signing secret rejects inbound callbacks until AgentMail is configured.
 
 ```bash
 PORT=8080
 DATA_DIR=/home/sprite/moth-data
-MOTH_INBOX_EMAIL=you@your-agentmail-domain
-MOTH_PUBLIC_URL=https://<the-url-from-sprite-info>
-MOTH_MOCK=false
-MOTH_DEMO=false
-MOTH_TICK_SECRET=<long random string>
-AGENTMAIL_BASE_URL=https://api.sprites.dev/v1/gateway/<agentmail_connection_id>
-AGENTMAIL_INBOX_ID=<inbox id>
-AGENTMAIL_WEBHOOK_SECRET=whsec_...
+MOTH_MOCK=true
+MOTH_DEMO=true
+MOTH_TICK_SECRET='<long random secret>'
 AGENTMAIL_VERIFY=true
-JEV_BASE_URL=https://api.sprites.dev/v1/gateway/typesafe/<connection_id>
-JEV_MODEL=jev-latest
-OLLAMA_BASE_URL=https://api.sprites.dev/v1/gateway/ollama/<connection_id>
-OLLAMA_MODEL=<a model on your Ollama Cloud account>
 ```
 
-Do not put provider API keys in the Sprite. The gateway adds them. Leave a URL blank and Moth keeps the mock for that provider.
-
-Register the service. Inside the Sprite, `sprite-env` talks to the runtime. `--http-port 8080` is what the Sprite URL proxies to, and the runtime restarts the process after a cold boot:
+Register the HTTP service. `sprite-run.sh` loads `moth.env` before starting the binary. The Sprite runtime uses the service definition to start Moth after a cold boot. [Sprite services](https://docs.fly.io/sprites/concepts/services)
 
 ```bash
 sprite exec -s moth -- sprite-env services create moth \
@@ -128,12 +115,71 @@ sprite exec -s moth -- sprite-env services create moth \
   --http-port 8080
 ```
 
-`sprite-run.sh` loads `moth.env` and execs the binary. Comma-separated `--env` is a poor place for URLs.
+Open the URL from `sprite info -s moth` and sign in to Fly.io. An anonymous request should redirect to sign-in. [Sprite URL authentication](https://docs.fly.io/sprites/concepts/networking)
 
-Make the URL reachable by AgentMail and GitHub Actions. It is private by default.
+### Verify persistence and roll back a release
+
+Seed demo data, then verify the health endpoint, case, and photo inside the Sprite:
 
 ```bash
-sprite url update -s moth --auth public
+sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth seed'
+sprite exec -s moth -- bash -e -o pipefail -c '
+  curl -fsS http://127.0.0.1:8080/healthz
+  curl -fsS http://127.0.0.1:8080/cases/demo-fowler | grep "Demo data" >/dev/null
+  curl -fsS http://127.0.0.1:8080/cases/demo-fowler/photos/before | sha256sum
+'
+sprite exec -s moth -- sprite-env services restart moth
+```
+
+Repeat the HTTP checks after the service restart without reseeding and compare the photo checksum. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard. Confirm the boot ID changed, Moth started automatically, and the HTTP checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
+
+Before an update, back up the working release files. To roll back, stage them next to the active files and rename them into place, then restart Moth and repeat the HTTP checks with the same `DATA_DIR`.
+
+```bash
+# Before updating
+sprite exec -s moth -- sh -ec '
+  cd /home/sprite
+  cp -p moth moth.previous
+  cp -p sprite-run.sh sprite-run.sh.previous
+'
+
+# To roll back
+sprite exec -s moth -- sh -ec '
+  cd /home/sprite
+  cp -p moth.previous moth.rollback
+  cp -p sprite-run.sh.previous sprite-run.sh.rollback
+  mv moth.rollback moth
+  mv sprite-run.sh.rollback sprite-run.sh
+  sprite-env services restart moth
+'
+```
+
+### Configure live providers
+
+When enabling the connectors, update `/home/sprite/moth.env` using `.env.example`:
+
+```bash
+PORT=8080
+DATA_DIR=/home/sprite/moth-data
+MOTH_INBOX_EMAIL=you@your-agentmail-domain
+MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
+MOTH_MOCK=false
+MOTH_DEMO=false
+MOTH_TICK_SECRET='<long random string>'
+AGENTMAIL_BASE_URL='https://api.sprites.dev/v1/gateway/<agentmail_connection_id>'
+AGENTMAIL_INBOX_ID='<inbox id>'
+AGENTMAIL_WEBHOOK_SECRET=whsec_...
+AGENTMAIL_VERIFY=true
+JEV_BASE_URL='https://api.sprites.dev/v1/gateway/typesafe/<connection_id>'
+JEV_MODEL=jev-latest
+OLLAMA_BASE_URL='https://api.sprites.dev/v1/gateway/ollama/<connection_id>'
+OLLAMA_MODEL='<a model on your Ollama Cloud account>'
+```
+
+The gateway adds provider API keys. Restart the service to load the updated configuration. Once [case access is protected](https://github.com/Ackberry/moth/issues/2), the URL can be opened for AgentMail and GitHub Actions.
+
+```bash
+sprite config update -s moth --url-auth public
 sprite info -s moth
 ```
 

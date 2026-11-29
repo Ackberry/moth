@@ -12,11 +12,12 @@ Moth is a Tampa streetlight follow-up agent for [Fly.io Hacksgiving](https://fly
 
 ## What Moth does
 
-A person uploads a photo and a location. Moth looks up who owns the pole, writes a copy-paste packet for the right agency form, and stores the case. The person submits the form. Replies land in an AgentMail inbox. A scheduled tick reads that inbox, records confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
+A person uploads a photo and a location. Moth looks up who owns the pole, prepares a packet, and uses it to fill the right agency form. Moth stores the case and hands the filled form back for review and submission. Replies land in an AgentMail inbox. A scheduled tick reads that inbox, records confirmations and closures, and drafts a nudge when a case goes stale. When an agency says the work is closed, the case page asks for a new photo and a vision model says `fixed` or `not_fixed`.
 
 ## Rules
 
-- The human always presses submit on agency forms. Moth never auto-submits them. TECO and Tampa Connect forms have reCAPTCHA, and none of the agencies accept reports by email.
+- Fill the agency form with the available report details and advance through intermediate steps. At any CAPTCHA, pause for the human to complete it in the same browser session, then resume filling.
+- Stop before final submission and let the human review and edit every entered value. The human presses Submit. Keep the copy-paste packet available if assisted filling cannot finish. None of the agencies accept reports by email.
 - Save nudges, re-photo requests, and reopen notes as drafts for human review and sending. If Ollama fails or returns a blank draft, use the built-in template and show a notice on the case.
 - Reports to government agencies must be genuine.
 - No forced sponsor glue. Use AgentMail, Jev, Ollama, and Sprites only where they do real work.
@@ -73,20 +74,23 @@ Deployment and integration status
 - [x] Moth runs on a private Sprite. After a confirmed fresh VM boot, the service started automatically and the seeded case and photo were intact.
 - [x] Jev and Ollama are live on the private Sprite. Synthetic fixtures verified pole-tag reading, both photo verdicts, a live draft, and the template fallback.
 - [ ] AgentMail intake is pending.
+- [ ] Public access is pending protection for real case data ([#2](https://github.com/Ackberry/moth/issues/2)).
 - [ ] `tick.yml` is in the repo but cannot run usefully until `MOTH_BASE_URL` and `MOTH_TICK_SECRET` are set and the Sprite is reachable.
 - [ ] No real streetlight report has been filed, and no real agency email has landed in the inbox.
+- [ ] Assisted form filling and browser handoff are planned. The current UI provides a copy-paste packet.
 
 ## Remaining plan
 
 ### Saturday — accounts, connectors, one real report
 
 - [ ] Create accounts: Fly.io, AgentMail, TypeSafe (Jev), Ollama. HCFL later.
-- [ ] Create a Sprite, copy the Linux binary and `scripts/sprite-run.sh`, write `/home/sprite/moth.env`, register the service with `--http-port 8080`, and make the URL public only after `MOTH_TICK_SECRET` is set, webhook verification is on, and `MOTH_DEMO=false`.
+- [x] Create a private Sprite, install the Linux binary and `scripts/sprite-run.sh`, configure `/home/sprite/moth.env`, and register the mock service with `--http-port 8080`.
+- [ ] Make the URL public after real cases are protected, `MOTH_TICK_SECRET` is set, webhook verification is on, and `MOTH_DEMO=false`.
 - [x] Grant the Sprite access to TypeSafe and Ollama, set their gateway URLs, and turn `MOTH_MOCK=false`.
 - [ ] Add the AgentMail connector and grant the Sprite access for inbound mail.
 - [ ] In the AgentMail console, point a `message.received` webhook at `/webhook/agentmail` and store the `whsec_...` secret.
 - [ ] Add repository secrets `MOTH_BASE_URL` and `MOTH_TICK_SECRET` so the 15-minute tick can wake the Sprite.
-- [ ] File one real report. Moth prepares the packet; the human presses submit.
+- [ ] File one real report. Use assisted filling if available, with the copy-paste packet as a fallback. The human reviews the completed form and presses Submit.
 
 ### Sunday — demo and submit
 
