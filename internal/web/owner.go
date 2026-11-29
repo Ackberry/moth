@@ -15,18 +15,18 @@ const ownerCookie = "moth_owner"
 // ownerOnly applies the same gate to every private case route.
 func (s *Server) ownerOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		privateHeaders(w)
+		ownerHeaders(w)
 		session, err := r.Cookie(ownerCookie)
 		if err != nil || !s.owner.Valid(session.Value, time.Now()) {
 			if r.URL.Path == "/" {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
 				return
 			}
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return
 		}
 		if r.Method == http.MethodPost && !s.sameOrigin(r) {
-			http.Error(w, "origin rejected", http.StatusForbidden)
+			s.originRejected(w)
 			return
 		}
 		next(w, r)
@@ -42,7 +42,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ownerHeaders(w)
 	w.Header().Add("Vary", "Accept")
 	if !s.sameOrigin(r) {
-		http.Error(w, "origin rejected", http.StatusForbidden)
+		s.originRejected(w)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -111,7 +111,19 @@ func localHost(host string) bool {
 }
 
 func (s *Server) sameOrigin(r *http.Request) bool {
-	return r.Header.Get("Origin") == s.origin(r)
+	origin := r.Header.Get("Origin")
+	if origin == s.origin(r) {
+		return true
+	}
+	// A browser can omit or redact Origin on a same-origin form submission.
+	return (origin == "" || origin == "null") && r.Header.Get("Sec-Fetch-Site") == "same-origin"
+}
+
+// originRejected gives the reporter a way back to a fresh form.
+func (s *Server) originRejected(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusForbidden)
+	s.render(w, "origin-rejected", page{Title: "Form blocked · Moth"})
 }
 
 // ownerHeaders keeps the Origin on same-origin form posts and suppresses referrers to other sites.

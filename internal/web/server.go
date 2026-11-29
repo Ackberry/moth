@@ -100,10 +100,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	s.static = http.FileServer(http.FS(sub))
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "ok\n")
-	})
+	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", s.static))
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
@@ -125,7 +122,73 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /s/{token}/photos/{which}", s.sharedPhoto)
 	mux.HandleFunc("POST /webhook/agentmail", s.webhook)
 	mux.HandleFunc("POST /tick", s.tick)
-	return logRequests(mux), nil
+	return logRequests(s.styledNotFound(mux)), nil
+}
+
+// styledNotFound swaps the mux's plain-text 404 for the HTML page. A catch-all
+// route would also catch wrong-method requests, so known routes keep the mux's
+// 405 with its Allow header.
+func (s *Server) styledNotFound(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		probe := &notFoundProbe{ResponseWriter: w}
+		mux.ServeHTTP(probe, r)
+		if probe.notFound {
+			s.notFound(w, r)
+		}
+	})
+}
+
+// notFoundProbe drops a 404 so the caller can write its own page; any other
+// status, such as 405 or a redirect, passes through unchanged.
+type notFoundProbe struct {
+	http.ResponseWriter
+	notFound bool
+}
+
+func (p *notFoundProbe) WriteHeader(code int) {
+	if code == http.StatusNotFound {
+		p.notFound = true
+		return
+	}
+	p.ResponseWriter.WriteHeader(code)
+}
+
+func (p *notFoundProbe) Write(b []byte) (int, error) {
+	if p.notFound {
+		return len(b), nil
+	}
+	return p.ResponseWriter.Write(b)
+}
+
+// Mode names the running configuration for logs and /healthz.
+func Mode(demo bool) string {
+	if demo {
+		return "demo"
+	}
+	return "production"
+}
+
+// healthz reports only flags, never paths or secrets, so the endpoint can stay public.
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Status string `json:"status"`
+		Mode   string `json:"mode"`
+		Mock   bool   `json:"mock"`
+	}{"ok", Mode(s.Demo), s.Mocks})
+}
+
+// notFound is the one 404 for unknown routes and private resources, so the page
+// never hints whether a case or share exists.
+func (s *Server) notFound(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusNotFound)
+	s.render(w, "not-found", page{Title: "Not found · Moth"})
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +258,7 @@ func (s *Server) downloadTECOPacket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canAssistTECO(c) {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	body, err := json.MarshalIndent(c.Packet, "", "  ")
@@ -221,7 +284,7 @@ func (s *Server) submitted(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Engine.MarkSubmitted(r.Context(), r.PathValue("id"), r.FormValue("request_number"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return
 		}
 		cur, gerr := s.Engine.Store.Get(r.PathValue("id"))
@@ -255,7 +318,7 @@ func (s *Server) rephoto(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Engine.AddRephoto(r.Context(), r.PathValue("id"), photo, r.FormValue("verdict"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return
 		}
 		s.rephotoError(w, r, err.Error())
@@ -276,13 +339,13 @@ func (s *Server) rephotoError(w http.ResponseWriter, r *http.Request, msg string
 
 func (s *Server) demoMail(w http.ResponseWriter, r *http.Request) {
 	if !s.Demo {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	id, err := s.Engine.SimulateClosed(r.Context(), r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -298,7 +361,7 @@ func (s *Server) photo(w http.ResponseWriter, r *http.Request) {
 	which := r.PathValue("which")
 	raw, ctype, err := s.Engine.Store.ReadPhoto(r.PathValue("id"), which)
 	if err != nil {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", ctype)
@@ -389,7 +452,7 @@ func (s *Server) load(w http.ResponseWriter, r *http.Request) (*cases.Case, bool
 	c, err := s.Engine.Store.Get(r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return nil, false
 		}
 		http.Error(w, "could not read the case", http.StatusInternalServerError)

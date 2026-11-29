@@ -113,7 +113,7 @@ func serve(cfg config.Config) error {
 	if cfg.Demo {
 		log.Printf("demo controls are on (MOTH_DEMO=true)")
 	}
-	log.Printf("listening on %s mock=%v data=%s", cfg.Addr, cfg.Mock, cfg.DataDir)
+	log.Printf("listening on %s mode=%s mock=%v data=%s", cfg.Addr, web.Mode(cfg.Demo), cfg.Mock, cfg.DataDir)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           h,

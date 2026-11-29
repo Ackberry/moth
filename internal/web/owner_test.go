@@ -53,12 +53,27 @@ func TestPrivateRoutesAndIntegrations(t *testing.T) {
 		}
 	}
 	owner := signIn(t, s, h)
+	for _, page := range []struct {
+		path    string
+		handler http.Handler
+	}{
+		{"/login", h},
+		{"/", owner},
+		{"/cases/private-case", owner},
+	} {
+		w := httptest.NewRecorder()
+		page.handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, page.path, nil))
+		if policy := w.Header().Get("Referrer-Policy"); w.Code != http.StatusOK || policy != "same-origin" {
+			t.Errorf("GET %s -> %d with referrer policy %q", page.path, w.Code, policy)
+		}
+	}
 	r := httptest.NewRequest(http.MethodPost, "/cases/private-case/submitted", nil)
 	r.Header.Set("Origin", "https://other.example")
 	w := httptest.NewRecorder()
 	owner.ServeHTTP(w, r)
-	if w.Code != 403 {
-		t.Fatalf("cross-origin owner write -> %d", w.Code)
+	if w.Code != http.StatusForbidden || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") ||
+		!strings.Contains(w.Body.String(), "Moth blocked this form") {
+		t.Fatalf("cross-origin owner write -> %d: %s", w.Code, w.Body)
 	}
 	w = httptest.NewRecorder()
 	owner.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/logout", nil))
@@ -113,5 +128,35 @@ func TestPrivateRoutesAndIntegrations(t *testing.T) {
 		if w.Code != 503 {
 			t.Errorf("%s without credentials -> %d", path, w.Code)
 		}
+	}
+}
+
+func TestSameOrigin(t *testing.T) {
+	s := &Server{PublicURL: "https://moth.example"}
+	for _, tt := range []struct {
+		name, origin, fetchSite string
+		want                    bool
+	}{
+		{"matching origin", s.PublicURL, "", true},
+		{"missing origin with same-origin metadata", "", "same-origin", true},
+		{"null origin with same-origin metadata", "null", "same-origin", true},
+		{"missing origin without metadata", "", "", false},
+		{"null origin without metadata", "null", "", false},
+		{"null origin with same-site metadata", "null", "same-site", false},
+		{"null origin with cross-site metadata", "null", "cross-site", false},
+		{"foreign origin with same-origin metadata", "https://other.example", "same-origin", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/cases", nil)
+			if tt.origin != "" {
+				r.Header.Set("Origin", tt.origin)
+			}
+			if tt.fetchSite != "" {
+				r.Header.Set("Sec-Fetch-Site", tt.fetchSite)
+			}
+			if got := s.sameOrigin(r); got != tt.want {
+				t.Errorf("sameOrigin = %t, want %t", got, tt.want)
+			}
+		})
 	}
 }

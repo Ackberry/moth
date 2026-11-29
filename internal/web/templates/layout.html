@@ -28,6 +28,30 @@
 </html>
 {{end}}
 
+{{define "origin-rejected"}}
+{{template "start" .}}
+<section class="card">
+  <h1>Moth blocked this form</h1>
+  <p>Open Moth again and retry the form from there.</p>
+  <p><a href="/">Open Moth</a></p>
+</section>
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "not-found"}}
+{{template "start" .}}
+<section class="card">
+  <h1>Page not found</h1>
+  <p>This link is not available. It may be mistyped, or you may need to sign in.</p>
+  <p><a href="/">Open Moth</a></p>
+</section>
+</main>
+</body>
+</html>
+{{end}}
+
 {{define "case"}}
 {{template "start" .}}
 {{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}

@@ -117,7 +117,7 @@ func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.shares.Revoke(id, r.PathValue("share")); err != nil {
 		if errors.Is(err, access.ErrInvalid) {
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return
 		}
 		http.Error(w, "could not revoke share link", http.StatusInternalServerError)
@@ -156,7 +156,7 @@ func (s *Server) resolveShare(w http.ResponseWriter, r *http.Request) (access.Sh
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 	share, err := s.shares.Resolve(r.PathValue("token"), time.Now())
 	if errors.Is(err, access.ErrInvalid) {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return share, nil, false
 	}
 	if err != nil {
@@ -165,7 +165,7 @@ func (s *Server) resolveShare(w http.ResponseWriter, r *http.Request) (access.Sh
 	}
 	c, err := s.Engine.Store.Get(share.CaseID)
 	if errors.Is(err, store.ErrNotFound) {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return share, nil, false
 	}
 	if err != nil {
@@ -190,7 +190,7 @@ func (s *Server) serveSharedPhoto(w http.ResponseWriter, r *http.Request, id str
 	}
 	raw, _, err := s.Engine.Store.ReadPhoto(id, r.PathValue("which"))
 	if err != nil {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	conf, _, err := image.DecodeConfig(bytes.NewReader(raw))
