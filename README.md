@@ -106,50 +106,52 @@ Unit tests replay recorded responses for the three points above. They do not cal
 
 The filesystem on a Sprite is a normal ext4 disk and it survives pause and cold boot. Put `DATA_DIR` somewhere on that disk (`$HOME/moth-data` is fine). A process you started by hand does not survive a cold boot, so run Moth as a service. The Sprite URL routes to the service port.
 
-Install the CLI and sign in to the intended Fly.io organization. Create `moth` once and confirm that its URL uses Sprite authentication. [Sprites quickstart](https://docs.fly.io/sprites/quickstart)
+### Deploy the private mock baseline
+
+Use the dedicated `moth-mock` Sprite for this walkthrough. Install the CLI and sign in to the intended Fly.io organization. List its Sprites and run `sprite create` once if `moth-mock` is absent. Confirm `sprite info` reports `Auth: sprite` before installing the service. [Sprites quickstart](https://docs.fly.io/sprites/quickstart)
 
 ```bash
 curl -fsSL https://sprites.dev/install.sh | sh
 sprite login
-sprite create --skip-console moth
-sprite info -s moth
+sprite list
+sprite create --skip-console moth-mock
+sprite info -s moth-mock
 ```
 
 Build a Linux binary and copy it over. The binary is static (pure Go).
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o moth ./cmd/moth
-sprite file push -s moth ./moth /home/sprite/moth
-sprite file push -s moth ./scripts/sprite-run.sh /home/sprite/sprite-run.sh
-sprite exec -s moth -- chmod +x /home/sprite/moth /home/sprite/sprite-run.sh
+sprite file push -s moth-mock ./moth /home/sprite/moth
+sprite file push -s moth-mock ./scripts/sprite-run.sh /home/sprite/sprite-run.sh
+sprite exec -s moth-mock -- chmod +x /home/sprite/moth /home/sprite/sprite-run.sh
 ```
 
-For the private mock deployment, create `/home/sprite/moth.env` with file mode `600`. Use a dedicated demo data directory. Replace the tick secret placeholder with a locally generated random value. Turning on webhook verification with an empty signing secret rejects inbound callbacks until AgentMail is configured.
+On `moth-mock`, create `/home/sprite/moth.env` with file mode `600`. Use the dedicated demo data directory and the HTTPS URL printed by `sprite info`. Leave provider connection settings and `MOTH_TICK_SECRET` unset for this baseline. The tick endpoint stays disabled and the webhook requires a signing secret before it can accept callbacks.
 
 ```bash
 PORT=8080
 DATA_DIR=/home/sprite/moth-demo-data
-MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
+MOTH_PUBLIC_URL='https://<moth-mock-host>'
 MOTH_MOCK=true
 MOTH_DEMO=true
-MOTH_TICK_SECRET='<long random secret>'
 AGENTMAIL_VERIFY=true
 ```
 
 Register the HTTP service. `sprite-run.sh` loads `moth.env` before starting the binary. The Sprite runtime uses the service definition to start Moth after a cold boot. [Sprite services](https://docs.fly.io/sprites/concepts/services)
 
 ```bash
-sprite exec -s moth -- sprite-env services create moth \
+sprite exec -s moth-mock -- sprite-env services create moth \
   --cmd /home/sprite/sprite-run.sh \
   --http-port 8080
 ```
 
-Open the URL from `sprite info -s moth` and sign in to Fly.io. An anonymous request should redirect to sign-in. [Sprite URL authentication](https://docs.fly.io/sprites/concepts/networking)
+Open the URL from `sprite info -s moth-mock` and sign in to Fly.io. Check the external `/healthz` URL without Fly credentials and confirm that Fly requires authentication. [Sprite URL authentication](https://docs.fly.io/sprites/concepts/networking)
 
 Provision the Moth owner login from a trusted terminal and enter the printed code in the Moth sign-in page.
 
 ```bash
-sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth owner invite'
+sprite exec -s moth-mock -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth owner invite'
 ```
 
 ### Verify persistence and roll back a release
@@ -157,30 +159,43 @@ sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/mot
 With the service configured to use `/home/sprite/moth-demo-data`, seed demo data and check the health endpoint inside the Sprite.
 
 ```bash
-sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; DATA_DIR=/home/sprite/moth-demo-data /home/sprite/moth seed'
-sprite exec -s moth -- curl -fsS http://127.0.0.1:8080/healthz
+sprite exec -s moth-mock -- sh -ec '
+  set -a
+  . /home/sprite/moth.env
+  test "$DATA_DIR" = /home/sprite/moth-demo-data
+  /home/sprite/moth seed
+'
+sprite exec -s moth-mock -- curl -fsS http://127.0.0.1:8080/healthz
 ```
 
 In the signed-in Moth browser, open `/cases/demo-fowler`, confirm the **Demo data** label, and save the original photo from `/cases/demo-fowler/photos/before`. Record its SHA-256 checksum, then restart the service.
 
 ```bash
-sprite exec -s moth -- sprite-env services restart moth
+sprite exec -s moth-mock -- sprite-env services restart moth
 ```
 
-Repeat the health check, open the case again in the signed-in browser, and compare the saved photo checksum without reseeding. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard. Confirm the boot ID changed, Moth started automatically, and the checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
+Repeat the health check, open the case again in the signed-in browser, and compare the saved photo checksum without reseeding. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard or run the command below. Confirm the boot ID changed, Moth started automatically, and the checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
+
+```bash
+sprite api -s moth-mock /v1/sprites/moth-mock/restart -- -fsS -X POST
+```
+
+On 2026-11-29, the Linux amd64 build from `e368369` ran on `moth-mock` with `MOTH_MOCK=true` and `DATA_DIR=/home/sprite/moth-demo-data`. The anonymous external `/healthz` request returned `302` to Fly sign-in. The local `/healthz` returned `ok` before the restart, after the service restart, and after the VM restart. The VM boot ID changed from `904b50d6-aad1-49f6-be69-537100150403` to `79329b71-8e88-42ae-b9be-ca2ff4e5cb6a`, and Moth started automatically. At each stage, an authenticated HTTP request opened `demo-fowler` and downloaded its original photo. The case JSON and photo checksums matched across all three checks without reseeding. The photo SHA-256 was `929f5b258746200163719f43ce9474f3e2f64d78510ab5303d985ba711019274`.
+
+To roll back a first deployment with no previous release, run `sprite exec -s moth-mock -- sprite-env services delete moth`. This removes the HTTP service definition and preserves the demo data. To redeploy, register the service again.
 
 Before an update, back up the working release files. To roll back, stage them next to the active files and rename them into place, then restart Moth and repeat the HTTP checks with the same `DATA_DIR`.
 
 ```bash
 # Before updating
-sprite exec -s moth -- sh -ec '
+sprite exec -s moth-mock -- sh -ec '
   cd /home/sprite
   cp -p moth moth.previous
   cp -p sprite-run.sh sprite-run.sh.previous
 '
 
 # To roll back
-sprite exec -s moth -- sh -ec '
+sprite exec -s moth-mock -- sh -ec '
   cd /home/sprite
   cp -p moth.previous moth.rollback
   cp -p sprite-run.sh.previous sprite-run.sh.rollback
@@ -192,7 +207,7 @@ sprite exec -s moth -- sh -ec '
 
 ### Configure live providers
 
-When enabling the connectors, update `/home/sprite/moth.env` using `.env.example`. Use a live `DATA_DIR` separate from seeded demo data. For an initial rollout, choose a fresh directory if the example path already contains seeded cases. Keep the demo directory for private testing.
+Use the `moth` Sprite for the live deployment. When enabling the connectors, update its `/home/sprite/moth.env` using `.env.example`. Use a live `DATA_DIR` separate from seeded demo data. For an initial rollout, choose a fresh directory if the example path already contains seeded cases. Keep the demo directory for private testing.
 
 ```bash
 PORT=8080
