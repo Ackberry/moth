@@ -177,11 +177,15 @@ func (s *Server) resolveShare(w http.ResponseWriter, r *http.Request) (access.Sh
 
 // serveSharedPhoto decodes and re-encodes the image so embedded camera metadata is never served.
 func (s *Server) serveSharedPhoto(w http.ResponseWriter, r *http.Request, id string) {
+	ctx := r.Context()
 	select {
 	case s.photoSlots <- struct{}{}:
 		defer func() { <-s.photoSlots }()
-	default:
-		http.Error(w, "photo service busy", http.StatusServiceUnavailable)
+	case <-ctx.Done():
+		return
+	}
+	// Both cases can be ready if the browser disconnects as the slot opens.
+	if ctx.Err() != nil {
 		return
 	}
 	raw, _, err := s.Engine.Store.ReadPhoto(id, r.PathValue("which"))

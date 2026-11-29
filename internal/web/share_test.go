@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,87 @@ import (
 	"github.com/Ackberry/moth/internal/routing"
 	"github.com/Ackberry/moth/internal/store"
 )
+
+func TestSharedPhotoWaitsForDecodeSlot(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "private-case"
+	if _, err := st.WritePhoto(id, "after", ".jpg", jpegBytes(t)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name   string
+		cancel bool
+	}{
+		{name: "serves queued photo"},
+		{name: "drops canceled request", cancel: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &Server{Engine: &engine.Engine{Store: st}, photoSlots: make(chan struct{}, 1)}
+			s.photoSlots <- struct{}{} // The first photo holds the decode slot.
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			awaiting := make(chan struct{}, 1)
+			r := httptest.NewRequest(http.MethodGet, "/photos/after", nil)
+			r.SetPathValue("which", "after")
+			r = r.WithContext(photoWaitContext{Context: ctx, awaiting: awaiting})
+			w := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				s.serveSharedPhoto(w, r, id)
+			}()
+
+			select {
+			case <-awaiting:
+			case <-done:
+				t.Fatalf("request returned while the slot was full: status %d", w.Code)
+			case <-time.After(5 * time.Second):
+				t.Fatal("request did not reach the slot wait")
+			}
+			if tt.cancel {
+				cancel()
+			} else {
+				<-s.photoSlots
+			}
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("request did not finish")
+			}
+			if tt.cancel {
+				if w.Body.Len() != 0 || w.Header().Get("Content-Type") != "" || len(s.photoSlots) != 1 {
+					t.Fatal("canceled request wrote a response or released the occupied slot")
+				}
+				return
+			}
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" || len(s.photoSlots) != 0 {
+				t.Fatalf("queued photo returned status %d, content type %q, %d occupied slots",
+					w.Code, w.Header().Get("Content-Type"), len(s.photoSlots))
+			}
+			if _, err := jpeg.Decode(w.Body); err != nil {
+				t.Fatalf("queued photo was not a valid JPEG: %v", err)
+			}
+		})
+	}
+}
+
+// photoWaitContext lets the test release the slot only after the handler reaches the wait.
+type photoWaitContext struct {
+	context.Context
+	awaiting chan<- struct{}
+}
+
+func (ctx photoWaitContext) Done() <-chan struct{} {
+	select {
+	case ctx.awaiting <- struct{}{}:
+	default:
+	}
+	return ctx.Context.Done()
+}
 
 func TestSharedCaseAccess(t *testing.T) {
 	st, err := store.Open(t.TempDir())
