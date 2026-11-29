@@ -135,3 +135,37 @@ func TestTECOZip(t *testing.T) {
 		})
 	}
 }
+
+func TestTECOValuesZip(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		zip  string
+		want string
+	}{
+		{"five digits", "33617", "33617"},
+		{"five digits with spaces", " 33617 ", "33617"},
+		{"blank", "", ""},
+		{"older packet guidance", "Fill from the map if the form insists on one.", ""},
+		{"four digits", "3361", ""},
+		{"ZIP+4", "33617-1234", ""},
+		{"letters", "3361A", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := Build(Input{Decision: routing.Decision{Agency: routing.AgencyTECO, Zip: tt.zip}})
+			got, ok := p.TECOValues()
+			if !ok || got.Zip != tt.want {
+				t.Errorf("TECOValues().Zip = %q (ok %t), want %q", got.Zip, ok, tt.want)
+			}
+		})
+	}
+}
+
+func TestTECOValuesZipFromPacketWithoutZipField(t *testing.T) {
+	var p Packet
+	if err := json.Unmarshal([]byte(`{"agency": "teco", "fields": [{"label": "City", "value": "Tampa"}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := p.TECOValues(); !ok || got.Zip != "" || got.City != "Tampa" {
+		t.Fatalf("TECOValues() = (%+v, %t), want City only", got, ok)
+	}
+}

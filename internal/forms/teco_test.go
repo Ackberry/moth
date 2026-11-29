@@ -45,10 +45,12 @@ func TestTECOBrowserAdapter(t *testing.T) {
 		pole         string
 		challenge    bool
 		inbox        string
+		packetZip    string
 		wantPole     string
 		wantLocation string
 	}{
 		{name: "legacy grid", pole: "2714845261", inbox: inbox, wantPole: "2714845261"},
+		{name: "legacy grid with packet ZIP", pole: "2714845261", inbox: inbox, packetZip: zip, wantPole: "2714845261"},
 		{name: "location and challenge", pole: "FW56", challenge: true, wantLocation: address + " (28.054591, -82.398268)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,10 +70,11 @@ func TestTECOBrowserAdapter(t *testing.T) {
 			}
 			s, _ := openFixtureSession(t, formURL)
 			p := packet.Build(packet.Input{
-				InboxEmail: tt.inbox,
-				Lat:        28.054591,
-				Lon:        -82.398268,
-				Decision:   routing.Decision{Agency: routing.AgencyTECO, PoleID: tt.pole, Location: address},
+				InboxEmail:   tt.inbox,
+				ReporterName: "Ada Lovelace",
+				Lat:          28.054591,
+				Lon:          -82.398268,
+				Decision:     routing.Decision{Agency: routing.AgencyTECO, PoleID: tt.pole, Location: address, Zip: tt.packetZip},
 			})
 			download := downloadSavedTECOCase(t, p)
 			values, ok := download.TECOValues()
@@ -84,19 +87,26 @@ func TestTECOBrowserAdapter(t *testing.T) {
 				case message == captchaPrompt:
 					prompts = append(prompts, "CAPTCHA")
 					return chromedp.Run(ctx, chromedp.Evaluate(`document.querySelector("#complete").click()`, nil))
-				case strings.Contains(message, "daytime phone number") && strings.Contains(message, "ZIP"):
+				case strings.Contains(message, "daytime phone number"):
 					prompts = append(prompts, "missing details")
 					if got := strings.Contains(message, "email and matching confirmation"); got != (tt.inbox == "") {
 						t.Fatalf("unexpected email prompt in %q", message)
 					}
-					return chromedp.Run(ctx,
+					// A valid packet ZIP is already in the form; otherwise the reporter types it.
+					if got := strings.Contains(message, "ZIP"); got != (tt.packetZip == "") {
+						t.Fatalf("ZIP prompt = %t with packet ZIP %q: %q", got, tt.packetZip, message)
+					}
+					actions := []chromedp.Action{
 						chromedp.SetValue(`[name="CustPhoneArea"]`, "813", chromedp.ByQuery),
 						chromedp.SetValue(`[name="CustPhonePre"]`, "555", chromedp.ByQuery),
 						chromedp.SetValue(`[name="CustPhoneSub"]`, "0100", chromedp.ByQuery),
-						chromedp.SetValue(`[name="Zip"]`, zip, chromedp.ByQuery),
 						chromedp.SetValue(`[name="__field_13748"]`, inbox, chromedp.ByQuery),
 						chromedp.SetValue(`[name="__field_13725"]`, inbox, chromedp.ByQuery),
-					)
+					}
+					if tt.packetZip == "" {
+						actions = append(actions, chromedp.SetValue(`[name="Zip"]`, zip, chromedp.ByQuery))
+					}
+					return chromedp.Run(ctx, actions...)
 				default:
 					return errors.New("unexpected reporter prompt")
 				}
@@ -126,8 +136,8 @@ func TestTECOBrowserAdapter(t *testing.T) {
 				t.Errorf("address input handler produced %q, want %q", compositeAddress, address)
 			}
 			for name, want := range map[string]string{
-				"__field_13746": "Moth",
-				"__field_13747": "Agent",
+				"__field_13746": "Ada",
+				"__field_13747": "Lovelace",
 				"__field_13748": inbox,
 				"__field_13725": inbox,
 				"__field_13749": values.LightType,

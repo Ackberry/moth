@@ -1,6 +1,11 @@
 package packet
 
-import "github.com/Ackberry/moth/internal/routing"
+import (
+	"regexp"
+	"strings"
+
+	"github.com/Ackberry/moth/internal/routing"
+)
 
 // These labels are the keys stored in existing packets.
 const (
@@ -18,10 +23,15 @@ const (
 	tecoCity                = "City"
 	tecoState               = "State"
 	tecoAccess              = "Access"
+	tecoZip                 = "Zip"
 )
 
+// zipPattern accepts only a bare five-digit ZIP. Older packets hold guidance text
+// in this field, which must never be typed into the form.
+var zipPattern = regexp.MustCompile(`^\d{5}$`)
+
 // TECOFormValues contains the packet values available for assisted filing.
-// Phone and ZIP come from the reporter if required. The account number stays
+// Phone comes from the reporter. ZIP does too unless the packet holds a valid one. The account number stays
 // blank for a public streetlight.
 type TECOFormValues struct {
 	FirstName           string
@@ -37,6 +47,7 @@ type TECOFormValues struct {
 	Address             string
 	City                string
 	State               string
+	Zip                 string
 	Access              string
 }
 
@@ -60,6 +71,9 @@ func (p Packet) TECOValues() (TECOFormValues, bool) {
 		City:         p.FieldValue(tecoCity),
 		State:        p.FieldValue(tecoState),
 		Access:       p.FieldValue(tecoAccess),
+	}
+	if zip := strings.TrimSpace(p.FieldValue(tecoZip)); zipPattern.MatchString(zip) {
+		values.Zip = zip
 	}
 	// Older packets can contain a formatted grid or a display placeholder.
 	pole := routing.NormalizeTag(p.FieldValue(tecoPoleID))
