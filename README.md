@@ -322,7 +322,7 @@ To roll back the AgentMail rollout, disable the test webhook in AgentMail and re
 
 ### GitHub Actions cron
 
-`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes. Complete [AgentMail setup and verification](#agentmail-setup-and-verification) with the controlled inbox first. Deploy the binary that reports `poll_status` to the live `moth` Sprite and confirm its revision. Keep the workflow disabled during setup so a scheduled run cannot change the fixture cases.
+`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes at `:07`, `:22`, `:37`, and `:52` UTC to avoid the top-of-hour scheduling peak. Complete [AgentMail setup and verification](#agentmail-setup-and-verification) with the controlled inbox first. Deploy the binary that reports `poll_status` to the live `moth` Sprite and confirm its revision. Keep the workflow disabled during setup so a scheduled run cannot change the fixture cases.
 
 1. Set a long random `MOTH_TICK_SECRET` in `/home/sprite/moth.env` (mode `600`) and restart the Moth service. In GitHub, open **Settings → Secrets and variables → Actions**. Add the exact live HTTPS URL from `sprite info -s moth` as the repository secret `MOTH_BASE_URL`, and add the matching bearer secret as `MOTH_TICK_SECRET`.
 2. From outside the Sprite and without Fly credentials, send an unauthenticated `POST /tick` to that HTTPS URL. Expect Moth's `401` with body `unauthorized`. A Fly sign-in response means the request stopped at the proxy. Follow [the live URL setup](#configure-live-providers) and recheck the owner-protected routes. Moth returns `503` if its tick secret is unset.
@@ -335,6 +335,16 @@ The Actions summary reports HTTP status, poll outcome, and counts. `completed` c
 Record the deployed revision, the manual and scheduled run links, the UTC time and idle status observed before the scheduled run, and the HTTP statuses, polling outcomes, and synthetic case event and draft counts.
 
 To roll back the schedule, disable **Actions → Tick** or run `gh workflow disable tick.yml`. Cancel any in-progress Tick run if needed. Keep the case data and polling cursor for the next rollout. [Disable or enable a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)
+
+#### Live tick verification
+
+On 2026-11-29, GitHub Actions targeted the live `moth` Sprite running a clean build of `831ceae878766cdfacd169c1817b2e9dc42c00c2` with an isolated synthetic dataset and the controlled AgentMail inbox. An unauthenticated HTTPS POST from outside Fly reached Moth and returned `401 unauthorized`.
+
+- The [first manual dispatch](https://github.com/Ackberry/moth/actions/runs/46295133214) returned `200` with polling completed. It polled three messages, applied one previously unmatched synthetic progress message, and drafted one nudge. The first case reached **In progress** with one email event and zero drafts. The separate stale case stayed **Submitted** with one nudge event and one unsent draft.
+- The [repeat dispatch](https://github.com/Ackberry/moth/actions/runs/46295181490) returned `200` with polling completed and zero new events or drafts. The stale fixture's `updated_at` had been backdated to make it eligible under `STALE_AFTER` again while its last nudge was still within `NUDGE_EVERY`. It kept one unsent nudge. The fixture's `updated_at` was restored afterward.
+- The [poll failure drill](https://github.com/Ackberry/moth/actions/runs/46295254001) temporarily pointed the Sprite at an unavailable AgentMail endpoint. Actions reported `500` with polling failed and marked the run failed. The cursor stayed unchanged. After restoring the gateway, the [recovery dispatch](https://github.com/Ackberry/moth/actions/runs/46295285458) returned `200` with polling completed and zero new events or drafts.
+- The Sprite reported `cold` at 19:04:05 UTC. A [manual dispatch from idle](https://github.com/Ackberry/moth/actions/runs/46298758182) reached Moth at 19:04:17 UTC and returned `200` with polling completed, zero messages ingested, and zero nudges drafted.
+- Verification of GitHub's cron trigger is pending. The workflow is active on `main` and the [Tick history](https://github.com/Ackberry/moth/actions/workflows/tick.yml) has yet to show a scheduled run with the new configuration.
 
 ## Configuration
 
