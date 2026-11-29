@@ -54,6 +54,8 @@ DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
 
 The submission demo is a [simulated walkthrough](DEMO.md). A public interactive demo is tracked in [#13](https://github.com/Ackberry/moth/issues/13).
 
+Use the [real-report pilot checklist](PILOT.md) when filing and tracking a genuine outage.
+
 ## How a case moves
 
 1. **Packet ready.** Photo, coordinates, agency, and the copy-paste packet are stored.
