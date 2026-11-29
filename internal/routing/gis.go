@@ -68,6 +68,10 @@ func NewClient(inventoryRadius, roadRadius float64) *Client {
 	}
 }
 
+// layerTimeout bounds each layer so one slow server becomes a routing note
+// instead of holding the reporter's submit for the whole request budget.
+var layerTimeout = 8 * time.Second
+
 // Locate gathers evidence and decides. A single failed layer is recorded as a note.
 func (c *Client) Locate(ctx context.Context, lon, lat float64, poleTag string) (Decision, error) {
 	if c.InventoryRadius <= 0 {
@@ -169,7 +173,10 @@ func (c *Client) Locate(ctx context.Context, lon, lat float64, poleTag string) (
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if zip, err := c.zip(ctx, lon, lat); err == nil {
+			// Same deadline as a layer, so the optional ZIP never outlasts the ownership lookups' budget.
+			zctx, zcancel := context.WithTimeout(ctx, layerTimeout)
+			defer zcancel()
+			if zip, err := c.zip(zctx, lon, lat); err == nil {
 				mu.Lock()
 				ev.Zip = zip
 				mu.Unlock()

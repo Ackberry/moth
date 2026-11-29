@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestLocateUsesFixturesAndNeverSendsCityPoleToTECO(t *testing.T) {
@@ -173,6 +174,70 @@ func TestLocateFillsZipOrLeavesItBlank(t *testing.T) {
 				if strings.Contains(n, "zip") || strings.Contains(n, "ZIP") {
 					t.Errorf("ZIP failure leaked into routing notes: %q", n)
 				}
+			}
+		})
+	}
+}
+
+func TestLocateDoesNotWaitForAStalledZip(t *testing.T) {
+	fowler := readFixture(t, "testdata/fowler_teco.json")
+	old := layerTimeout
+	layerTimeout = 25 * time.Millisecond
+	defer func() { layerTimeout = old }()
+	for _, tt := range []struct {
+		name  string
+		stall func(w http.ResponseWriter, r *http.Request, release <-chan struct{})
+	}{
+		{"no response", func(_ http.ResponseWriter, r *http.Request, release <-chan struct{}) {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}},
+		{"headers then a stalled body", func(w http.ResponseWriter, r *http.Request, release <-chan struct{}) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"features":[`)
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/zip"):
+					tt.stall(w, r, release)
+				case strings.HasPrefix(r.URL.Path, "/teco"):
+					_, _ = w.Write(fowler)
+				default:
+					_, _ = io.WriteString(w, `{"features":[]}`)
+				}
+			}))
+			defer srv.Close()
+			defer close(release)
+			c := &Client{
+				HTTP: srv.Client(), TECO: srv.URL + "/teco", City: srv.URL + "/city", Roads: srv.URL + "/roads",
+				Limits: srv.URL + "/limits", FDOT: srv.URL + "/fdot", ZIP: srv.URL + "/zip",
+			}
+			start := time.Now()
+			d, err := c.Locate(context.Background(), -82.398268, 28.054591, "")
+			elapsed := time.Since(start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("Locate returned in %s with a stalled ZIP", elapsed)
+			if elapsed > 200*time.Millisecond {
+				t.Errorf("Locate waited %s for a stalled ZIP; layer deadline is %s", elapsed, layerTimeout)
+			}
+			if d.Zip != "" {
+				t.Errorf("Zip = %q, want blank after a timeout", d.Zip)
+			}
+			if d.Agency != AgencyTECO {
+				t.Errorf("Agency = %q, want TECO", d.Agency)
 			}
 		})
 	}
