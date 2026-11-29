@@ -61,6 +61,9 @@
         return;
       }
       submit.disabled = true;
+      // A location answer that arrives after submit must not overwrite the checking status.
+      locationRequest++;
+      use.disabled = true;
       form.setAttribute("aria-busy", "true");
       submitLabel.textContent = "Checking inventories…";
       status.textContent = "Checking the streetlight and road inventories. This can take a few seconds.";
