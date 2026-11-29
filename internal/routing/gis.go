@@ -63,6 +63,10 @@ func NewClient(inventoryRadius, roadRadius float64) *Client {
 	}
 }
 
+// layerTimeout bounds each layer so one slow server becomes a routing note
+// instead of holding the reporter's submit for the whole request budget.
+var layerTimeout = 8 * time.Second
+
 // Locate gathers evidence and decides. A single failed layer is recorded as a note.
 func (c *Client) Locate(ctx context.Context, lon, lat float64, poleTag string) (Decision, error) {
 	if c.InventoryRadius <= 0 {
@@ -85,18 +89,20 @@ func (c *Client) Locate(ctx context.Context, lon, lat float64, poleTag string) (
 		mu.Unlock()
 	}
 	var wg sync.WaitGroup
-	run := func(name string, fn func() error) {
+	run := func(name string, fn func(ctx context.Context) error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := fn(); err != nil {
+			lctx, lcancel := context.WithTimeout(ctx, layerTimeout)
+			defer lcancel()
+			if err := fn(lctx); err != nil {
 				note("%s: %s", name, err.Error())
 			}
 		}()
 	}
 
 	if IsTECOGrid(tag) {
-		run("TECO grid lookup", func() error {
+		run("TECO grid lookup", func(ctx context.Context) error {
 			hits, err := c.lights(ctx, c.TECO, "Legacy_Grid_Number = "+tag, "", true)
 			for i := range hits {
 				hits[i].Exact = true
@@ -109,7 +115,7 @@ func (c *Client) Locate(ctx context.Context, lon, lat float64, poleTag string) (
 	} else if tag != "" {
 		// A City-style tag is never sent to the TECO layer.
 		where := "POLEID = '" + strings.ReplaceAll(tag, "'", "''") + "'"
-		run("City pole lookup", func() error {
+		run("City pole lookup", func(ctx context.Context) error {
 			hits, err := c.lights(ctx, c.City, where, "", false)
 			for i := range hits {
 				hits[i].Exact = true
@@ -121,35 +127,35 @@ func (c *Client) Locate(ctx context.Context, lon, lat float64, poleTag string) (
 		})
 	}
 
-	run("TECO nearby", func() error {
+	run("TECO nearby", func(ctx context.Context) error {
 		hits, err := c.lights(ctx, c.TECO, "", pointGeom(lon, lat), true)
 		mu.Lock()
 		ev.TECO = append(ev.TECO, hits...)
 		mu.Unlock()
 		return err
 	})
-	run("City nearby", func() error {
+	run("City nearby", func(ctx context.Context) error {
 		hits, err := c.lights(ctx, c.City, "", pointGeom(lon, lat), false)
 		mu.Lock()
 		ev.City = append(ev.City, hits...)
 		mu.Unlock()
 		return err
 	})
-	run("roadway", func() error {
+	run("roadway", func(ctx context.Context) error {
 		roads, err := c.roads(ctx, lon, lat)
 		mu.Lock()
 		ev.Roads = append(ev.Roads, roads...)
 		mu.Unlock()
 		return err
 	})
-	run("city limits", func() error {
+	run("city limits", func(ctx context.Context) error {
 		inside, err := c.inside(ctx, lon, lat)
 		mu.Lock()
 		ev.InCity = inside
 		mu.Unlock()
 		return err
 	})
-	run("FDOT RCI", func() error {
+	run("FDOT RCI", func(ctx context.Context) error {
 		name, on, err := c.fdot(ctx, lon, lat)
 		mu.Lock()
 		if on {
