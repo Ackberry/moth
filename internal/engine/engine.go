@@ -574,24 +574,22 @@ func (e *Engine) facts(c *cases.Case, kind string) draft.Facts {
 	}
 }
 
+// prepareDraft saves the follow-up on the case for human review.
 func (e *Engine) prepareDraft(ctx context.Context, c *cases.Case, kind, to, subject string, facts draft.Facts) {
-	prompt := facts.Prompt()
-	body := ""
-	var err error
+	d := cases.Draft{Kind: kind, To: to, Subject: subject}
 	if e.Drafter != nil {
-		body, err = e.Drafter.Draft(ctx, prompt)
-	}
-	if err != nil || strings.TrimSpace(body) == "" {
-		body = draft.Compose(facts)
-	}
-	d := cases.Draft{At: e.now(), Kind: kind, To: to, Subject: subject, Body: strings.TrimSpace(body)}
-	if to != "" && e.Mail != nil && e.Mail.Configured() {
-		if sendErr := e.Mail.Send(ctx, to, subject, d.Body); sendErr != nil {
-			d.Error = sendErr.Error()
+		body, err := e.Drafter.Draft(ctx, facts.Prompt())
+		body = strings.TrimSpace(body)
+		if err != nil || body == "" {
+			d.Error = "Email drafting failed. Moth used the built-in template."
 		} else {
-			d.Sent = true
+			d.Body = body
 		}
 	}
+	if d.Body == "" {
+		d.Body = strings.TrimSpace(draft.Compose(facts))
+	}
+	d.At = e.now()
 	c.Drafts = append(c.Drafts, d)
 }
 
