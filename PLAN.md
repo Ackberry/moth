@@ -67,11 +67,11 @@ Already in the repo and working without keys:
 - Keyword mail classification and webhook signature checks
 - The `/tick` handler and the GitHub Actions workflow file
 
-Still stand-ins or not done:
+Deployment and integration status
 
-- [ ] Jev, Ollama, and AgentMail are mocked until the connector URLs are set (`MOTH_MOCK=true`). Pole-tag OCR returns nothing. Drafts use a fixed template. Outbound mail is skipped unless AgentMail is configured; the draft still shows on the case.
-- [ ] The mock re-photo verdict treats a larger follow-up file as `fixed` (confidence 0.9) and anything else as `not_fixed` (0.8). Real image comparison comes once Jev is connected.
-- [ ] Not deployed to a Sprite, so there is no public URL.
+- [x] Moth runs on a private Sprite. After a confirmed fresh VM boot, the service started automatically and the seeded case and photo were intact.
+- [x] Jev and Ollama are live on the private Sprite. Synthetic fixtures verified pole-tag reading, both photo verdicts, a live draft, and the template fallback.
+- [ ] AgentMail is pending. Drafts are stored on the case while outbound mail is unconfigured.
 - [ ] `tick.yml` is in the repo but cannot run usefully until `MOTH_BASE_URL` and `MOTH_TICK_SECRET` are set and the Sprite is reachable.
 - [ ] No real streetlight report has been filed, and no real agency email has landed in the inbox.
 
@@ -81,7 +81,8 @@ Still stand-ins or not done:
 
 - [ ] Create accounts: Fly.io, AgentMail, TypeSafe (Jev), Ollama. HCFL later.
 - [ ] Create a Sprite, copy the Linux binary and `scripts/sprite-run.sh`, write `/home/sprite/moth.env`, register the service with `--http-port 8080`, and make the URL public only after `MOTH_TICK_SECRET` is set, webhook verification is on, and `MOTH_DEMO=false`.
-- [ ] Add AgentMail, TypeSafe, and Ollama connectors. Grant the Sprite access. Set the gateway URLs and turn `MOTH_MOCK=false`.
+- [x] Grant the Sprite access to TypeSafe and Ollama, set their gateway URLs, and turn `MOTH_MOCK=false`.
+- [ ] Add the AgentMail connector and grant the Sprite access after the outbound email policy is settled.
 - [ ] In the AgentMail console, point a `message.received` webhook at `/webhook/agentmail` and store the `whsec_...` secret.
 - [ ] Add repository secrets `MOTH_BASE_URL` and `MOTH_TICK_SECRET` so the 15-minute tick can wake the Sprite.
 - [ ] File one real report. Moth prepares the packet; the human presses submit.

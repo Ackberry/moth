@@ -147,6 +147,10 @@ Gateway shape: `https://api.sprites.dev/v1/gateway/<provider>/<connection_id>/..
 - Jev: `POST /v1/systemone` with `TypeSafe-Danger-Zone-Images: true` for photos. Pole tags are read as a row of choice questions (System One returns a choice, not free text). Fixed / not fixed is one choice question over the before and after images.
 - Ollama: `POST /api/chat` with `"stream": false`. The gateway buffers the native stream.
 
+For a private model smoke test, set `MOTH_MOCK=false` and configure only the Jev and Ollama variables. `MOTH_DEMO=true` keeps simulated closure available. Moth shows the mock verdict selector only in mock mode. If an Ollama request fails or returns an empty draft, Moth uses its built-in template.
+
+A re-photo error or an unexpected Jev verdict leaves the case at its current status so the reporter can retry. A valid `fixed` or `not_fixed` verdict updates the case and records the confidence, with no minimum confidence threshold. An unreadable pole tag lets routing proceed using location.
+
 ### AgentMail webhook
 
 In the AgentMail console, add a webhook for `message.received` aimed at:

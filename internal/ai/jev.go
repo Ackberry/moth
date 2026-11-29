@@ -78,10 +78,11 @@ func (j *Jev) ReadPoleTag(ctx context.Context, image []byte, format string) (str
 			"criteria":     length,
 		},
 	}
-	for i := 0; i < 10; i++ {
+	// The model can interpret a numeric position as one-based even when told to start at zero.
+	for i, position := range [...]string{"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"} {
 		questions[fmt.Sprintf("c%d", i)] = map[string]any{
 			"type":         "choice",
-			"instructions": fmt.Sprintf("Read character %d of the pole tag, left to right, starting at 0. Choose blank if the tag does not have this position.", i),
+			"instructions": fmt.Sprintf("Read the %s character of the pole tag, counting from the left. Choose blank if the tag does not have this position.", position),
 			"criteria":     glyph,
 		}
 	}
