@@ -70,13 +70,13 @@ Search radius defaults to 40 meters (`INVENTORY_RADIUS_M`, `ROAD_RADIUS_M`).
 
 1. A 6 or 10 digit tag is a TECO `Legacy_Grid_Number`. Anything with a letter, such as `FW56`, is a City `POLEID` and is not put in a TECO `where` clause.
 2. Otherwise the nearest pole in either inventory wins.
-3. A City pole whose `MAINTAINEDBY` says TECO is routed to TECO only with a numeric legacy grid. The City tag stays off the TECO form.
+3. If the matched City inventory record names Tampa Electric in `MAINTAINEDBY`, route the report to TECO. A valid 6- or 10-digit `LEGACYGRID` supplies the TECO pole number. If the grid is missing or invalid, the packet answers `No` to the pole-identification question, leaves the pole-number field empty, and provides the available location or pinned coordinates.
 4. If neither inventory hits, the Hillsborough roadway layer field `authrty` decides: `H` county, `S` FDOT, `C` city, `X` private. A private driveway that meets a public road at the same point loses to the public road. City limits and FDOT RCI are checked as well and recorded on the case. They do not override a county road inside the city.
 
 Layers:
 
 - TECO, TrafficManagementViewer layer 21: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/TrafficManagementViewer/MapServer/21` (`Legacy_Grid_Number`)
-- City: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/StreetLightsCOT/FeatureServer/0` (`POLEID`, `MAINTAINEDBY`)
+- City: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/StreetLightsCOT/FeatureServer/0` (`POLEID`, `MAINTAINEDBY`, `LEGACYGRID`)
 - Roads: `https://gisdextweb1.hillsboroughcounty.org/arcgis/rest/services/Hosted/Roads_and_Transportation/FeatureServer/1/query` (`authrty`)
 - City limits: `https://arcgis.tampagov.net/arcgis/rest/services/AdministrativeArea/TampaBoundary/FeatureServer/0/query`
 - FDOT RCI layer 15: `https://gis.fdot.gov/arcgis/rest/services/RCI_Layers/FeatureServer/15/query` (sent with a browser User-Agent; the server answers 403 without one)
