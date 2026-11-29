@@ -299,32 +299,30 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var env struct {
-		EventType string `json:"event_type"`
-		EventID   string `json:"event_id"`
-		Message   struct {
-			From          string `json:"from"`
-			Subject       string `json:"subject"`
-			Text          string `json:"text"`
-			ExtractedText string `json:"extracted_text"`
-			Preview       string `json:"preview"`
-		} `json:"message"`
-		Thread struct {
-			Subject string `json:"subject"`
-			Preview string `json:"preview"`
-		} `json:"thread"`
+		EventType string       `json:"event_type"`
+		EventID   string       `json:"event_id"`
+		Message   mail.Message `json:"message"`
 	}
-	if err := json.Unmarshal(body, &env); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
+	if err := json.Unmarshal(body, &env); err != nil || env.EventType == "" {
+		http.Error(w, "invalid webhook event", http.StatusBadRequest)
 		return
 	}
-	if env.EventType != "" && !strings.HasPrefix(env.EventType, "message.received") {
+	if env.EventType != "message.received" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	text := first(env.Message.ExtractedText, env.Message.Text, env.Message.Preview, env.Thread.Preview)
-	subject := first(env.Message.Subject, env.Thread.Subject)
+	msg := env.Message
+	if strings.TrimSpace(msg.ID) == "" {
+		http.Error(w, "missing message ID", http.StatusBadRequest)
+		return
+	}
 	if _, err := s.Engine.Ingest(r.Context(), engine.Inbound{
-		Key: env.EventID, From: env.Message.From, Subject: subject, Body: text,
+		Key:           msg.ID,
+		LegacyEventID: env.EventID,
+		From:          msg.From,
+		Subject:       msg.Subject,
+		Body:          msg.Body(),
+		When:          msg.Timestamp,
 	}); err != nil {
 		log.Printf("webhook ingest: %v", err)
 		http.Error(w, "could not store the message", http.StatusInternalServerError)
@@ -344,7 +342,7 @@ func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Engine.Tick(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "tick failed", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -452,15 +450,6 @@ func fallback(value, empty string) string {
 		return empty
 	}
 	return value
-}
-
-func first(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 var eastern = func() *time.Location {

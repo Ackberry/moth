@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,21 +13,27 @@ import (
 	"time"
 )
 
-// Thread is one inbox thread, enough to match a case without fetching a message id.
-type Thread struct {
-	ThreadID string
-	Subject  string
-	Preview  string
-	From     string
-	When     time.Time
+// Message contains the AgentMail fields shared by webhook delivery and inbox reads.
+type Message struct {
+	ID            string    `json:"message_id"`
+	Labels        []string  `json:"labels"`
+	From          string    `json:"from"`
+	Subject       string    `json:"subject"`
+	Timestamp     time.Time `json:"timestamp"`
+	ExtractedText string    `json:"extracted_text"`
+	Text          string    `json:"text"`
+	Preview       string    `json:"preview"`
 }
 
-// Mailer reads an AgentMail inbox and sends plain-text mail.
-// Message ids are never placed in a URL: the Sprites gateway rejects ids that contain "=".
+// Body prefers the current reply over full text that may contain quoted earlier replies.
+func (m Message) Body() string {
+	return firstNonEmpty(m.ExtractedText, m.Text, m.Preview)
+}
+
+// Mailer reads incoming AgentMail messages and can send plain-text mail.
 type Mailer interface {
 	Configured() bool
-	Recent(ctx context.Context, after time.Time) ([]Thread, error)
-	ThreadText(ctx context.Context, threadID string) (subject, body, from string, err error)
+	RecentMessages(ctx context.Context, after time.Time) ([]Message, error)
 	Send(ctx context.Context, to, subject, text string) error
 }
 
@@ -50,65 +57,104 @@ func (c *Client) client() *http.Client {
 	return &http.Client{Timeout: 20 * time.Second}
 }
 
-// Recent lists threads updated after the given time.
-func (c *Client) Recent(ctx context.Context, after time.Time) ([]Thread, error) {
+// RecentMessages reads messages from updated threads. The Sprite gateway supports
+// thread URLs and rejects message IDs containing "=" in request paths.
+func (c *Client) RecentMessages(ctx context.Context, after time.Time) ([]Message, error) {
 	if !c.Configured() {
-		return nil, fmt.Errorf("agentmail is not configured")
+		return nil, errors.New("agentmail is not configured")
 	}
-	q := url.Values{}
-	q.Set("limit", "25")
+	path := "/v0/inboxes/" + url.PathEscape(c.InboxID) + "/threads"
+	q := url.Values{"ascending": {"true"}}
 	if !after.IsZero() {
-		q.Set("after", after.UTC().Format(time.RFC3339))
+		q.Set("after", after.UTC().Format(time.RFC3339Nano))
 	}
-	body, err := c.do(ctx, http.MethodGet, "/v0/inboxes/"+url.PathEscape(c.InboxID)+"/threads?"+q.Encode(), nil)
+	type thread struct {
+		ID string `json:"thread_id"`
+	}
+	threads, err := readPages[thread](ctx, c, path, q, "threads", nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list threads: %w", err)
 	}
-	var wrap struct {
-		Threads []struct {
-			ThreadID  string   `json:"thread_id"`
-			Subject   string   `json:"subject"`
-			Preview   string   `json:"preview"`
-			Senders   []string `json:"senders"`
-			Timestamp string   `json:"timestamp"`
-		} `json:"threads"`
-	}
-	if err := json.Unmarshal(body, &wrap); err != nil {
-		return nil, err
-	}
-	out := make([]Thread, 0, len(wrap.Threads))
-	for _, th := range wrap.Threads {
-		from := ""
-		if len(th.Senders) > 0 {
-			from = th.Senders[0]
+	var out []Message
+	for _, th := range threads {
+		if th.ID == "" {
+			return nil, errors.New("agentmail returned a thread without an ID")
 		}
-		when, _ := time.Parse(time.RFC3339, th.Timestamp)
-		out = append(out, Thread{
-			ThreadID: th.ThreadID,
-			Subject:  th.Subject,
-			Preview:  th.Preview,
-			From:     from,
-			When:     when,
+		// Thread pages start with the newest page. Within a page, the oldest message is first.
+		messages, err := readPages(ctx, c, path+"/"+url.PathEscape(th.ID), url.Values{}, "messages", func(page []Message) bool {
+			return len(page) > 0 && !page[0].Timestamp.IsZero() && page[0].Timestamp.Before(after)
 		})
+		if err != nil {
+			return nil, fmt.Errorf("read thread messages: %w", err)
+		}
+		for _, msg := range messages {
+			if !msg.incoming(c.InboxID) {
+				continue
+			}
+			if msg.Timestamp.IsZero() {
+				return nil, errors.New("agentmail returned a message without a timestamp")
+			}
+			if msg.Timestamp.Before(after) {
+				continue
+			}
+			if strings.TrimSpace(msg.ID) == "" {
+				return nil, errors.New("agentmail returned a message without an ID")
+			}
+			out = append(out, msg)
+		}
 	}
 	return out, nil
 }
 
-// ThreadText reads a thread. It refuses thread ids that contain "=", which the gateway rejects on message ids;
-// callers should fall back to the list preview in that case.
-func (c *Client) ThreadText(ctx context.Context, threadID string) (string, string, string, error) {
-	if !c.Configured() {
-		return "", "", "", fmt.Errorf("agentmail is not configured")
+// incoming excludes sent mail and messages outside the normal received event.
+func (m Message) incoming(inboxID string) bool {
+	if strings.EqualFold(EmailAddress(m.From), inboxID) {
+		return false
 	}
-	if threadID == "" || strings.Contains(threadID, "=") {
-		return "", "", "", fmt.Errorf("thread id is empty or not safe to put in a gateway path")
+	for _, label := range m.Labels {
+		switch label {
+		case "sent", "spam", "blocked", "unauthenticated", "trash":
+			return false
+		}
 	}
-	path := "/v0/inboxes/" + url.PathEscape(c.InboxID) + "/threads/" + url.PathEscape(threadID)
-	body, err := c.do(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return "", "", "", err
+	return true
+}
+
+// readPages validates every page so a partial or malformed response cannot advance a poll.
+func readPages[T any](ctx context.Context, c *Client, path string, q url.Values, collection string, stop func([]T) bool) ([]T, error) {
+	q.Set("limit", "25")
+	seen := make(map[string]bool)
+	var out []T
+	for {
+		raw, err := c.do(ctx, http.MethodGet, path+"?"+q.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		var envelope struct {
+			Threads  []T    `json:"threads"`
+			Messages []T    `json:"messages"`
+			Next     string `json:"next_page_token"`
+		}
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			return nil, errors.New("invalid AgentMail page")
+		}
+		items := envelope.Threads
+		if collection == "messages" {
+			items = envelope.Messages
+		}
+		if items == nil {
+			return nil, fmt.Errorf("AgentMail page missing %s", collection)
+		}
+		out = append(out, items...)
+		if envelope.Next == "" || (stop != nil && stop(items)) {
+			return out, nil
+		}
+		if seen[envelope.Next] {
+			return nil, errors.New("AgentMail repeated a page token")
+		}
+		seen[envelope.Next] = true
+		q.Set("page_token", envelope.Next)
 	}
-	return parseThreadBody(body)
 }
 
 // Send posts a new message. It does not call the reply-by-message-id route.
@@ -135,7 +181,7 @@ func (c *Client) do(ctx context.Context, method, path string, payload []byte) ([
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.Base, "/")+path, rdr)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("invalid AgentMail request URL")
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -147,68 +193,22 @@ func (c *Client) do(ctx context.Context, method, path string, payload []byte) ([
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return nil, err
+		// The transport error can contain the gateway URL.
+		return nil, errors.New("AgentMail request failed")
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, err
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("agentmail HTTP %d", resp.StatusCode)
 	}
+	const maxResponse = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil {
+		return nil, errors.New("could not read AgentMail response")
+	}
+	if len(body) > maxResponse {
+		return nil, errors.New("AgentMail response exceeds the size limit")
+	}
 	return body, nil
-}
-
-func parseThreadBody(raw []byte) (subject, body, from string, err error) {
-	var doc map[string]any
-	if err = json.Unmarshal(raw, &doc); err != nil {
-		return "", "", "", err
-	}
-	subject = asString(doc["subject"])
-	from = firstSender(doc["senders"])
-	if msgs, ok := doc["messages"].([]any); ok && len(msgs) > 0 {
-		var b strings.Builder
-		for _, item := range msgs {
-			m, _ := item.(map[string]any)
-			if m == nil {
-				continue
-			}
-			if subject == "" {
-				subject = asString(m["subject"])
-			}
-			if from == "" {
-				from = asString(m["from"])
-			}
-			text := firstNonEmpty(asString(m["extracted_text"]), asString(m["text"]), asString(m["preview"]))
-			if text == "" {
-				continue
-			}
-			if b.Len() > 0 {
-				b.WriteString("\n\n")
-			}
-			b.WriteString(text)
-		}
-		body = b.String()
-	}
-	if body == "" {
-		body = firstNonEmpty(asString(doc["preview"]), asString(doc["extracted_text"]), asString(doc["text"]))
-	}
-	return subject, body, from, nil
-}
-
-func asString(v any) string {
-	s, _ := v.(string)
-	return s
-}
-
-func firstSender(v any) string {
-	list, ok := v.([]any)
-	if !ok || len(list) == 0 {
-		return ""
-	}
-	s, _ := list[0].(string)
-	return s
 }
 
 func firstNonEmpty(vals ...string) string {

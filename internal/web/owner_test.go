@@ -1,15 +1,11 @@
 package web
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Ackberry/moth/internal/cases"
 	"github.com/Ackberry/moth/internal/engine"
@@ -82,14 +78,8 @@ func TestPrivateRoutesAndIntegrations(t *testing.T) {
 		t.Fatalf("authorized tick -> %d: %s", w.Code, w.Body)
 	}
 
-	const body = `{"event_type":"message.received","event_id":"integration-test","message":{"subject":"private-case","text":"Your streetlight repair is now closed."}}`
-	r = httptest.NewRequest(http.MethodPost, "/webhook/agentmail", strings.NewReader(body))
-	stamp := fmt.Sprint(time.Now().Unix())
-	mac := hmac.New(sha256.New, key)
-	fmt.Fprintf(mac, "test-id.%s.%s", stamp, body)
-	r.Header.Set("svix-id", "test-id")
-	r.Header.Set("svix-timestamp", stamp)
-	r.Header.Set("svix-signature", "v1,"+base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+	const body = `{"event_type":"message.received","event_id":"integration-test","message":{"message_id":"integration-message","subject":"private-case","text":"Your streetlight repair is now closed."}}`
+	r = signedAgentMailRequest(key, "integration-delivery", body)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 204 {
