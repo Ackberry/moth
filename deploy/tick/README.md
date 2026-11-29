@@ -81,9 +81,12 @@ before activating the pilot.
 
 Record a UTC activation timestamp and its fixed deadline. The following
 prints both timestamps with exactly 168 hours between them. Stage the
-printed expiry and deploy using the same app and command above. Confirm
-the scheduler logs that expiry and the app still has exactly one Machine.
-Keep that staged deadline on all restarts and redeploys during the pilot.
+printed expiry and deploy using the same app and command above. Fly can
+update the short trial's Machine configuration while leaving it stopped.
+If it is stopped after deploy, start it with
+`fly machine start "$TRIAL_MACHINE" --app "$TRIAL_APP" --wait`. Confirm the
+app has exactly one running Machine and the scheduler logs the recorded
+expiry. Keep that deadline on all restarts and redeploys during the pilot.
 
 ```bash
 python3 - <<'PY'
