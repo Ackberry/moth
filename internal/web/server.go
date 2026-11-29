@@ -135,7 +135,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, "home", homePage{
-		page:  page{Title: "Moth", Inbox: s.Inbox, Demo: s.Demo, Mocks: s.Mocks},
+		page:  page{Title: "Streetlight dashboard · Moth", Inbox: s.Inbox, Demo: s.Demo, Mocks: s.Mocks},
 		Cases: list,
 	})
 }
@@ -174,7 +174,7 @@ func (s *Server) failHome(w http.ResponseWriter, r *http.Request, msg string) {
 	list, _ := s.Engine.Store.List()
 	w.WriteHeader(http.StatusBadRequest)
 	s.render(w, "home", homePage{
-		page:  page{Title: "Moth", Inbox: s.Inbox, Demo: s.Demo, Mocks: s.Mocks, Error: msg},
+		page:  page{Title: "Streetlight dashboard · Moth", Inbox: s.Inbox, Demo: s.Demo, Mocks: s.Mocks, Error: msg},
 		Cases: list,
 	})
 }

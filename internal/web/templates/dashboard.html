@@ -1,0 +1,112 @@
+{{define "home"}}
+{{template "head" .}}
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body class="dashboard">
+<a class="skip-link" href="#dashboard-main">Skip to content</a>
+<header class="dashboard-header">
+  <div class="dashboard-shell dashboard-nav">
+    <a class="dashboard-mark" href="/" aria-label="Moth home">MOTH</a>
+    <form action="/logout" method="post">
+      <button type="submit" class="ghost">Sign out <span aria-hidden="true">↗</span></button>
+    </form>
+  </div>
+</header>
+<main id="dashboard-main" class="dashboard-shell" tabindex="-1">
+  <section class="dashboard-intro" aria-labelledby="dashboard-title">
+    <h1 id="dashboard-title">Streetlight dashboard</h1>
+    <p>Report a dark streetlight and track its repair in Tampa.</p>
+  </section>
+
+  <div class="dashboard-grid">
+    <section class="dashboard-panel" aria-labelledby="report-title">
+      <header class="panel-heading">
+        <h2 id="report-title">New report</h2>
+        <p>Add a photo and location to find the agency responsible.</p>
+      </header>
+      {{if .Error}}<p class="dashboard-error" role="alert">{{.Error}}</p>{{end}}
+      <form class="report-form" id="report-form" action="/cases" method="post" enctype="multipart/form-data">
+        <div class="report-upload">
+          <label for="report-photo">Photo of the dark streetlight</label>
+          <input id="report-photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-hint" required>
+          <p id="photo-hint" class="dashboard-hint">JPEG, PNG or WebP, up to 8 MB.</p>
+        </div>
+
+        <fieldset class="report-location">
+          <legend>Location</legend>
+          <p id="geo-hint" class="dashboard-hint">Enter coordinates or upload a JPEG with GPS data.</p>
+          <div class="report-fields">
+            <label for="lat">Latitude
+              <input id="lat" name="lat" inputmode="decimal" placeholder="28.054591" autocomplete="off" aria-describedby="geo-hint">
+            </label>
+            <label for="lon">Longitude
+              <input id="lon" name="lon" inputmode="decimal" placeholder="-82.398268" autocomplete="off" aria-describedby="geo-hint">
+            </label>
+          </div>
+          <button type="button" id="use-location" class="ghost" hidden>Use my location</button>
+          <details class="report-samples" id="report-samples" hidden>
+            <summary>Use a sample location</summary>
+            <div class="sample-points">
+              <button type="button" class="ghost" data-lat="28.054591" data-lon="-82.398268" data-tag="">Fowler &amp; 51st, TECO</button>
+              <button type="button" class="ghost" data-lat="28.054706" data-lon="-82.409000" data-tag="FW56">City pole FW56</button>
+              <button type="button" class="ghost" data-lat="28.06911" data-lon="-82.40776" data-tag="">Fletcher, county road</button>
+            </div>
+          </details>
+          <p id="geo-status" class="dashboard-hint" role="status"></p>
+        </fieldset>
+
+        <div class="report-fields report-details">
+          <label for="pole-tag">Pole tag <span class="dashboard-hint">(optional)</span>
+            <input name="pole_tag" id="pole-tag" maxlength="20" placeholder="2714845261 or FW56" autocomplete="off">
+          </label>
+          <label for="report-email">Your email <span class="dashboard-hint">(optional)</span>
+            <input id="report-email" name="email" type="email" placeholder="you@example.com" autocomplete="email" aria-describedby="email-hint">
+          </label>
+          <p id="email-hint" class="dashboard-hint">Moth uses this address to request a new photo when the agency closes the case.</p>
+        </div>
+
+        <div class="report-actions">
+          <button type="submit" id="submit-report"><span id="submit-label">Find the owner</span> <span aria-hidden="true">→</span></button>
+          <p class="dashboard-hint">You’ll get a report packet to review and submit to the agency.</p>
+        </div>
+      </form>
+    </section>
+
+    <section class="dashboard-panel" aria-labelledby="cases-title">
+      <header class="panel-heading case-heading">
+        <h2 id="cases-title">Cases</h2>
+        <p class="case-count">{{len .Cases}} {{if eq (len .Cases) 1}}report{{else}}reports{{end}}</p>
+      </header>
+      {{if .Cases}}
+      <ul class="dashboard-cases">
+        {{range .Cases}}
+        <li>
+          <a class="dashboard-case-link" href="/cases/{{.ID}}">
+            <span class="case-location">{{fallback .LocationText "Location pending"}}</span>
+            <span class="case-arrow" aria-hidden="true">↗</span>
+            <span class="case-agency">{{agency .Agency}}</span>
+            <span class="case-badges">
+              {{if .Status}}<span class="case-status status-{{.Status}}">{{status .Status}}</span>{{end}}
+              {{if .Demo}}<span class="case-demo">Demo</span>{{end}}
+            </span>
+            <span class="case-meta">
+              <span>{{.ID}}</span>
+              {{if not .UpdatedAt.IsZero}}
+              <time datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">Updated {{when .UpdatedAt}}</time>
+              {{end}}
+            </span>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <div class="dashboard-empty">
+        <h3>No reports yet</h3>
+        <p>Add a photo to start tracking your first streetlight repair.</p>
+        <a href="#report-photo">Add a photo <span aria-hidden="true">→</span></a>
+      </div>
+      {{end}}
+    </section>
+  </div>
+{{template "end" .}}
+{{end}}
