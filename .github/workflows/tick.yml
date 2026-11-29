@@ -6,7 +6,8 @@ name: Tick
 #   MOTH_TICK_SECRET  same value as MOTH_TICK_SECRET on the Sprite
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Keep the 15-minute cadence away from GitHub's busiest scheduling times.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 jobs:

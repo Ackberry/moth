@@ -322,7 +322,7 @@ To roll back the AgentMail rollout, disable the test webhook in AgentMail and re
 
 ### GitHub Actions cron
 
-`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes. Complete [AgentMail setup and verification](#agentmail-setup-and-verification) with the controlled inbox first. Deploy the binary that reports `poll_status` to the live `moth` Sprite and confirm its revision. Keep the workflow disabled during setup so a scheduled run cannot change the fixture cases.
+`.github/workflows/tick.yml` POSTs `/tick` every 15 minutes at `:07`, `:22`, `:37`, and `:52` UTC to avoid the top-of-hour scheduling peak. Complete [AgentMail setup and verification](#agentmail-setup-and-verification) with the controlled inbox first. Deploy the binary that reports `poll_status` to the live `moth` Sprite and confirm its revision. Keep the workflow disabled during setup so a scheduled run cannot change the fixture cases.
 
 1. Set a long random `MOTH_TICK_SECRET` in `/home/sprite/moth.env` (mode `600`) and restart the Moth service. In GitHub, open **Settings → Secrets and variables → Actions**. Add the exact live HTTPS URL from `sprite info -s moth` as the repository secret `MOTH_BASE_URL`, and add the matching bearer secret as `MOTH_TICK_SECRET`.
 2. From outside the Sprite and without Fly credentials, send an unauthenticated `POST /tick` to that HTTPS URL. Expect Moth's `401` with body `unauthorized`. A Fly sign-in response means the request stopped at the proxy. Follow [the live URL setup](#configure-live-providers) and recheck the owner-protected routes. Moth returns `503` if its tick secret is unset.
