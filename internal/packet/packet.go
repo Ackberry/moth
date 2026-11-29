@@ -67,24 +67,24 @@ func Build(in Input) Packet {
 			yesNo = "Yes"
 		}
 		p.Fields = []Field{
-			{"First name", "Moth"},
-			{"Last name", "Agent"},
-			{"E-mail address", in.InboxEmail},
-			{"Verify e-mail address", in.InboxEmail},
+			{tecoFirstName, "Moth"},
+			{tecoLastName, "Agent"},
+			{tecoEmail, in.InboxEmail},
+			{tecoVerifyEmail, in.InboxEmail},
 			{"Daytime phone number", "You fill this in. The form requires a phone, and Moth does not invent one."},
-			{"Please check one", "Streetlights (located on public roads)"},
-			{"Do you pay for this light", "No"},
+			{tecoLightType, "Streetlights (located on public roads)"},
+			{tecoPaysForLight, "No"},
 			{"Account number", "Leave blank. This is a public streetlight, not a billed account."},
-			{"Problem", "Light stays off"},
-			{"Problem explanation", wording(in, d, where)},
+			{tecoProblem, "Light stays off"},
+			{tecoExplanation, wording(in, d, where)},
 			{"Identification number listed on the pole", yesNo},
-			{"Pole ID", poleOrBlank(pole)},
-			{"Location if there is no pole number", where},
-			{"Address", d.Location},
-			{"City", "Tampa"},
-			{"State", "FL"},
+			{tecoPoleID, poleOrBlank(pole)},
+			{tecoLocationWithoutPole, where},
+			{tecoAddress, d.Location},
+			{tecoCity, "Tampa"},
+			{tecoState, "FL"},
 			{"Zip", "Fill from the map if the form insists on one."},
-			{"Access", "There are no obstructions that will prevent Tampa Electric from accessing the light"},
+			{tecoAccess, "There are no obstructions that will prevent Tampa Electric from accessing the light"},
 		}
 		if !hasPole {
 			p.Caution += " Leave the TECO pole-number box empty. Do not type a City pole tag such as FW56 into that box."
