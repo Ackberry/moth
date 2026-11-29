@@ -150,14 +150,23 @@ func signedAgentMailRequest(key []byte, id, body string) *http.Request {
 	return r
 }
 
-func TestAgentMailWebhookAndPollRecordOneEventPerMessage(t *testing.T) {
+func TestAgentMailCaseLifecycleAcrossWebhookAndPoll(t *testing.T) {
 	const id = "moth-overlap"
-	const threadPath = "/v0/inboxes/moth@example.test/threads"
-	const closure = `{"message_id":"<closure=1@example.test>","timestamp":"2026-11-28T15:00:00Z","subject":"Case moth-overlap is now closed"}`
-	const receipt = `{"message_id":"<receipt=1@example.test>","timestamp":"2026-11-28T14:55:00Z","subject":"We have received your report for moth-overlap"}`
-	var failPoll atomic.Bool
+	const inboxID = "moth@example.test"
+	const reporter = "reporter@example.test"
+	const threadPath = "/v0/inboxes/" + inboxID + "/threads"
+	const receipt = `{"inbox_id":"moth@example.test","message_id":"<receipt=1@example.test>","timestamp":"2026-11-28T14:55:00Z","subject":"We have received your report for moth-overlap. Request number TEST-10001."}`
+	const progress = `{"inbox_id":"moth@example.test","message_id":"<progress=1@example.test>","timestamp":"2026-11-28T14:57:00Z","subject":"Status update for TEST-10001","extracted_text":"A technician has been assigned."}`
+	const closure = `{"inbox_id":"moth@example.test","message_id":"<closure=1@example.test>","timestamp":"2026-11-28T15:00:00Z","subject":"Request TEST-10001","extracted_text":"The repair is complete."}`
+	const unmatched = `{"inbox_id":"moth@example.test","message_id":"<unmatched=1@example.test>","timestamp":"2026-11-28T15:01:00Z","subject":"Status update for TEST-99999"}`
+	var failPoll, includeClosure atomic.Bool
 	failPoll.Store(true)
 	inbox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected AgentMail request method %s", r.Method)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		switch r.URL.Path {
 		case threadPath:
 			fmt.Fprint(w, `{"threads":[{"thread_id":"overlap"}]}`)
@@ -166,7 +175,11 @@ func TestAgentMailWebhookAndPollRecordOneEventPerMessage(t *testing.T) {
 				http.Error(w, "private inbox response", http.StatusBadGateway)
 				return
 			}
-			fmt.Fprintf(w, `{"messages":[%s,%s]}`, receipt, closure)
+			if includeClosure.Load() {
+				fmt.Fprintf(w, `{"messages":[%s,%s,%s,%s]}`, receipt, progress, closure, unmatched)
+				return
+			}
+			fmt.Fprintf(w, `{"messages":[%s,%s]}`, receipt, progress)
 		default:
 			http.NotFound(w, r)
 		}
@@ -177,19 +190,25 @@ func TestAgentMailWebhookAndPollRecordOneEventPerMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Put(&cases.Case{ID: id, Status: cases.StatusSubmitted}); err != nil {
+	if err := st.Put(&cases.Case{ID: id, Status: cases.StatusSubmitted, ReporterEmail: reporter}); err != nil {
+		t.Fatal(err)
+	}
+	const otherID = "moth-unrelated"
+	now := time.Date(2026, 11, 28, 14, 57, 30, 0, time.UTC)
+	if err := st.Put(&cases.Case{ID: otherID, Status: cases.StatusSubmitted, RequestNumber: "TEST-10002", UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	key := []byte("test webhook signing secret")
 	s := &Server{
 		Engine: &engine.Engine{
 			Store: st,
-			Mail:  &mail.Client{Base: inbox.URL, InboxID: "moth@example.test", HTTP: inbox.Client()},
-			Now:   func() time.Time { return time.Date(2026, 11, 28, 15, 5, 0, 0, time.UTC) },
+			Mail:  &mail.Client{Base: inbox.URL, InboxID: inboxID, HTTP: inbox.Client()},
+			Now:   func() time.Time { return now },
 		},
 		TickSecret:    "test-tick-secret",
 		Verify:        true,
 		WebhookSecret: "whsec_" + base64.StdEncoding.EncodeToString(key),
+		WebhookInbox:  inboxID,
 	}
 	h, err := s.Handler()
 	if err != nil {
@@ -204,7 +223,34 @@ func TestAgentMailWebhookAndPollRecordOneEventPerMessage(t *testing.T) {
 			t.Fatalf("webhook = %d, want %d", w.Code, http.StatusNoContent)
 		}
 	}
+	wantEvents := []struct {
+		ref, classification string
+	}{
+		{"<receipt=1@example.test>", mail.KindConfirmation},
+		{"<progress=1@example.test>", mail.KindUpdate},
+		{"<closure=1@example.test>", mail.KindClosed},
+	}
+	assertCase := func(status cases.Status, eventCount int) *cases.Case {
+		t.Helper()
+		c, err := st.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Status != status || c.RequestNumber != "TEST-10001" || len(c.Events) != eventCount {
+			t.Fatalf("status = %q, request = %q, events = %d; want %q, TEST-10001, %d", c.Status, c.RequestNumber, len(c.Events), status, eventCount)
+		}
+		for i, want := range wantEvents[:eventCount] {
+			event := c.Events[i]
+			if event.Kind != "email" || event.Ref != want.ref || event.Classification != want.classification {
+				t.Fatalf("event %d = (%q, %q, %q), want (%q, %q, %q)", i,
+					event.Kind, event.Ref, event.Classification, "email", want.ref, want.classification)
+			}
+		}
+		return c
+	}
+
 	deliver("receipt-webhook", receipt)
+	assertCase(cases.StatusConfirmed, 1)
 
 	tick := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/tick", nil)
@@ -217,25 +263,43 @@ func TestAgentMailWebhookAndPollRecordOneEventPerMessage(t *testing.T) {
 	if failed.Code != http.StatusInternalServerError || strings.Contains(failed.Body.String(), "private inbox response") {
 		t.Fatalf("failed tick returned status %d with an unexpected response", failed.Code)
 	}
+	assertCase(cases.StatusConfirmed, 1)
 	failPoll.Store(false)
-	w := tick()
-	if w.Code != http.StatusOK {
-		t.Fatalf("tick = %d, want %d", w.Code, http.StatusOK)
-	}
-	var res engine.TickResult
-	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
-		t.Fatal(err)
-	}
-	if res.Polled != 2 || res.Ingested != 1 {
-		t.Fatalf("tick polled %d and ingested %d; want 2 and 1", res.Polled, res.Ingested)
-	}
 
+	assertTick := func(wantPolled, wantIngested int) {
+		t.Helper()
+		w := tick()
+		if w.Code != http.StatusOK {
+			t.Fatalf("tick = %d, want %d", w.Code, http.StatusOK)
+		}
+		var res engine.TickResult
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Polled != wantPolled || res.Ingested != wantIngested {
+			t.Fatalf("tick polled %d and ingested %d; want %d and %d", res.Polled, res.Ingested, wantPolled, wantIngested)
+		}
+	}
+	assertTick(2, 1)
+	assertCase(cases.StatusInProgress, 2)
+
+	now = now.Add(5 * time.Minute)
 	deliver("closure-webhook", closure)
-	c, err := st.Get(id)
+	assertCase(cases.StatusAwaitingPhoto, 3)
+	deliver("closure-webhook", closure)
+	deliver("unmatched-webhook", unmatched)
+	includeClosure.Store(true)
+	assertTick(3, 0)
+
+	c := assertCase(cases.StatusAwaitingPhoto, 3)
+	if len(c.Drafts) != 1 || c.Drafts[0].Kind != "rephoto" || c.Drafts[0].To != reporter || c.Drafts[0].Sent {
+		t.Fatal("expected exactly one unsent re-photo draft addressed to the reporter")
+	}
+	other, err := st.Get(otherID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Status != cases.StatusAwaitingPhoto || len(c.Events) != 2 || len(c.Drafts) != 1 {
-		t.Fatalf("status = %q, events = %d, drafts = %d", c.Status, len(c.Events), len(c.Drafts))
+	if other.Status != cases.StatusSubmitted || len(other.Events) != 0 || len(other.Drafts) != 0 {
+		t.Fatal("the other case changed")
 	}
 }
