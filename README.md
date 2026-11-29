@@ -58,11 +58,11 @@ The new-report form has buttons for these. They are real inventory points record
 ### Demo cases and a fake closed email
 
 ```bash
-DATA_DIR=./demo-data go run ./cmd/moth seed
-DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
+MOTH_DEMO=true DATA_DIR=./demo-data go run ./cmd/moth seed
+MOTH_DEMO=true DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
 ```
 
-`seed` writes three cases labeled **Demo data**. Use the same demo `DATA_DIR` for `moth owner invite` and `moth serve` to view them. Keep this directory separate from live cases. The seed command can create a demo case with the same pole number as an existing report. An agency reply that mentions only the pole could match the seeded case.
+Both commands refuse to run unless `MOTH_DEMO=true`. `seed` writes three cases labeled **Demo data**. Use the same demo `DATA_DIR` for `moth owner invite` and `moth serve` to view them. Keep this directory separate from live cases. The seed command can create a demo case with the same pole number as an existing report. An agency reply that mentions only the pole could match the seeded case.
 
 `demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
 
@@ -249,6 +249,11 @@ The gateway adds provider API keys. Restart the service to load the updated conf
 sprite config update -s moth --url-auth public
 sprite info -s moth
 ```
+
+#### Production data checks
+
+- `MOTH_DEMO` is off unless set to `true`. With it off, `moth serve` refuses to start when any case in `DATA_DIR` is flagged demo, and `moth seed` and `moth demo-mail` refuse to run. Point `DATA_DIR` at a clean directory instead of clearing an old one in place.
+- Remove synthetic fixtures, such as the `moth-tick5-*` case directories, from the deployed `DATA_DIR`, or move them to a separate directory. Tests and scripts create fixtures only in temporary directories.
 
 In a signed-out browser, check that the homepage goes to Moth sign-in, the private case and photo URLs return 404, and the synthetic shared case and its shared photos open. Verify a signed webhook and authenticated tick on the deployed service. Keep share URLs out of any upstream request-path logs. [Sprite networking](https://docs.fly.io/sprites/concepts/networking) · [Services](https://docs.fly.io/sprites/concepts/services)
 

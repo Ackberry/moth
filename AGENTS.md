@@ -36,8 +36,8 @@ gofmt -l .
 go vet ./...
 go build -o moth ./cmd/moth
 go run ./cmd/moth                 # http://127.0.0.1:8080
-go run ./cmd/moth seed
-go run ./cmd/moth demo-mail -case demo-fowler
+MOTH_DEMO=true go run ./cmd/moth seed
+MOTH_DEMO=true go run ./cmd/moth demo-mail -case demo-fowler
 ```
 
 No database and no API keys are required for the default mock path. With `JEV_BASE_URL` and `OLLAMA_BASE_URL` empty, `MOTH_MOCK` stays true.

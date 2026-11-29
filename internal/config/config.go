@@ -71,11 +71,12 @@ func Load(envPath string) (Config, error) {
 	default:
 		c.Mock = c.JevBase == "" && c.OllamaBase == ""
 	}
-	switch strings.ToLower(getenv("MOTH_DEMO", "true")) {
-	case "0", "false", "no":
-		c.Demo = false
-	default:
+	// Demo controls fake agency mail, so a deploy that forgets the variable must behave like production.
+	switch strings.ToLower(os.Getenv("MOTH_DEMO")) {
+	case "1", "true", "yes":
 		c.Demo = true
+	default:
+		c.Demo = false
 	}
 	switch strings.ToLower(os.Getenv("AGENTMAIL_VERIFY")) {
 	case "0", "false", "no":
