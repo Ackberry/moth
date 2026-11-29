@@ -1,10 +1,14 @@
-{{define "start"}}<!doctype html>
+{{define "head"}}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
 <link rel="stylesheet" href="/static/app.css">
+{{end}}
+
+{{define "start"}}
+{{template "head" .}}
 </head>
 <body>
 <header class="site">
@@ -22,72 +26,6 @@
 <script src="/static/app.js"></script>
 </body>
 </html>
-{{end}}
-
-{{define "home"}}
-{{template "start" .}}
-<section class="lede">
-  <h1>Report a streetlight that is out.</h1>
-  <form action="/logout" method="post"><button type="submit">Sign out</button></form>
-  <p>Take a photo, keep the location, and Moth will look up who owns the pole: Tampa Electric, the City of Tampa, Hillsborough County, or FDOT. You get a packet you can paste into the right form. Moth then watches the inbox until someone says it is fixed, and checks a second photo.</p>
-</section>
-{{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}
-<div class="split">
-  <form class="card" action="/cases" method="post" enctype="multipart/form-data">
-    <h2>New report</h2>
-    <label>Photo of the dark light
-      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>
-    </label>
-    <div class="row">
-      <button type="button" id="use-location" class="ghost">Use this location</button>
-      <p id="geo-status" class="hint">Or type the coordinates. A JPEG with GPS fills them in on its own.</p>
-    </div>
-    <div class="pair">
-      <label>Latitude
-        <input id="lat" name="lat" inputmode="decimal" placeholder="28.054591" autocomplete="off">
-      </label>
-      <label>Longitude
-        <input id="lon" name="lon" inputmode="decimal" placeholder="-82.398268" autocomplete="off">
-      </label>
-    </div>
-    <p class="hint">Sample points, for a desk demo:</p>
-    <div class="samples">
-      <button type="button" class="ghost" data-lat="28.054591" data-lon="-82.398268" data-tag="">Fowler &amp; 51st, TECO</button>
-      <button type="button" class="ghost" data-lat="28.054706" data-lon="-82.409000" data-tag="FW56">City pole FW56</button>
-      <button type="button" class="ghost" data-lat="28.06911" data-lon="-82.40776" data-tag="">Fletcher, county road</button>
-    </div>
-    <label>Pole tag, if you can read one
-      <input name="pole_tag" id="pole-tag" maxlength="20" placeholder="2714845261 or FW56" autocomplete="off">
-    </label>
-    <label>Your email, optional
-      <input name="email" type="email" placeholder="you@example.com" autocomplete="email">
-    </label>
-    <p class="hint">Moth asks this address for a new photo if the agency says the job is closed.</p>
-    <button type="submit" id="submit-report">Find the owner</button>
-  </form>
-  <section>
-    <h2>Cases</h2>
-    {{if not .Cases}}
-      <p class="empty">No reports yet. A photo from the sidewalk is enough to start.</p>
-    {{else}}
-      <ul class="cases">
-        {{range .Cases}}
-        <li>
-          <a href="/cases/{{.ID}}">
-            <span class="id">{{.ID}}</span>
-            {{if .Demo}}<span class="pill demo">Demo</span>{{end}}
-            <span class="pill status-{{.Status}}">{{status .Status}}</span>
-            <strong>{{agency .Agency}}</strong>
-            <span class="where">{{fallback .LocationText "Location pending"}}</span>
-            <span class="when">{{when .UpdatedAt}}</span>
-          </a>
-        </li>
-        {{end}}
-      </ul>
-    {{end}}
-  </section>
-</div>
-{{template "end" .}}
 {{end}}
 
 {{define "case"}}

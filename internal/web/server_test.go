@@ -52,6 +52,10 @@ func TestUploadFowlerThenClosedThenRephoto(t *testing.T) {
 	}
 
 	h = signIn(t, s, h)
+	dashboard := get(t, h, "/")
+	if !strings.Contains(dashboard, "No reports yet") || !strings.Contains(dashboard, "0 reports") {
+		t.Fatal("expected the empty dashboard")
+	}
 	rec := postPhoto(t, h, "/cases", map[string]string{
 		"lat": "28.054591", "lon": "-82.398268",
 	}, jpegBytes(t))
@@ -59,6 +63,12 @@ func TestUploadFowlerThenClosedThenRephoto(t *testing.T) {
 		t.Fatalf("create status %d body %s", rec.Code, rec.Body.String())
 	}
 	loc := rec.Header().Get("Location")
+	dashboard = get(t, h, "/")
+	for _, want := range []string{`href="` + loc + `"`, "1 report", "FOWLER AVE AND 51ST", "Packet ready"} {
+		if !strings.Contains(dashboard, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
 	page := get(t, h, loc)
 	if !strings.Contains(page, "2714845261") || !strings.Contains(page, "tampaelectric.com/forms/residential/streetlightout/") {
 		t.Fatalf("packet missing TECO fields:\n%s", page)

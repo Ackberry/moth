@@ -33,9 +33,7 @@ main { padding-bottom: 3rem; }
 h1, h2, h3 { font-family: Georgia, "Iowan Old Style", serif; font-weight: 500; line-height: 1.2; }
 h1 { font-size: 2rem; margin: 0.2rem 0 0.6rem; }
 h2 { font-size: 1.25rem; margin: 0 0 0.6rem; }
-.lede { max-width: 42rem; }
-.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-.card, .cases li a, .draft {
+.card, .draft {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -68,18 +66,10 @@ button {
 button:hover { background: #ffc857; }
 button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
 button.ghost:hover { border-color: var(--amber); }
-.row, .pair, .samples, .section-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
-.pair label { flex: 1; }
-.samples button { font-size: 0.85rem; }
+.section-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 .banner { padding: 0.7rem 0.85rem; border-radius: 10px; background: #2a2616; border: 1px solid var(--amber-2); }
 .banner.bad { background: #2a1c16; border-color: var(--bad); }
 .banner.good { background: #1a2618; border-color: var(--good); }
-.empty { padding: 1rem; border: 1px dashed var(--line); border-radius: 12px; }
-.cases { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; }
-.cases li a { display: grid; grid-template-columns: auto auto 1fr; gap: 0.35rem 0.6rem; padding: 0.75rem 0.85rem; text-decoration: none; color: inherit; }
-.cases li a:hover { border-color: var(--amber); }
-.cases .where, .cases .when { grid-column: 1 / -1; }
-.id { font-variant-numeric: tabular-nums; }
 .pill { font-size: 0.75rem; border: 1px solid var(--line); border-radius: 999px; padding: 0.05rem 0.45rem; }
 .pill.demo { color: var(--amber); border-color: var(--amber-2); }
 .status-fixed, .status-confirmed { color: var(--good); }
@@ -102,9 +92,8 @@ figcaption { color: var(--muted); font-size: 0.85rem; }
 .section-head { justify-content: space-between; }
 footer { padding: 0 0 2rem; font-size: 0.9rem; }
 @media (max-width: 800px) {
-  .split, .photos, .facts div, .cases li a { grid-template-columns: 1fr; }
-  .cases .where, .cases .when { grid-column: auto; }
+  .photos, .facts div { grid-template-columns: 1fr; }
   header.site { display: block; }
   h1 { font-size: 1.6rem; }
-  button, .samples button { width: 100%; }
+  button { width: 100%; }
 }
