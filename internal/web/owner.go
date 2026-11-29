@@ -34,12 +34,12 @@ func (s *Server) ownerOnly(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, _ *http.Request) {
-	privateHeaders(w)
+	ownerHeaders(w)
 	s.render(w, "login", page{Title: "Owner sign-in · Moth"})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	privateHeaders(w)
+	ownerHeaders(w)
 	if !s.sameOrigin(r) {
 		http.Error(w, "origin rejected", http.StatusForbidden)
 		return
@@ -101,6 +101,12 @@ func localHost(host string) bool {
 
 func (s *Server) sameOrigin(r *http.Request) bool {
 	return r.Header.Get("Origin") == s.origin(r)
+}
+
+// ownerHeaders keeps the Origin on same-origin form posts and suppresses referrers to other sites.
+func ownerHeaders(w http.ResponseWriter) {
+	privateHeaders(w)
+	w.Header().Set("Referrer-Policy", "same-origin")
 }
 
 func privateHeaders(w http.ResponseWriter) {

@@ -37,6 +37,9 @@ func TestInvitePage(t *testing.T) {
 		if w.Code != tt.status {
 			t.Fatalf("%s /login: got %d, want %d", tt.method, w.Code, tt.status)
 		}
+		if policy := w.Header().Get("Referrer-Policy"); policy != "same-origin" {
+			t.Errorf("%s /login: Referrer-Policy = %q, want same-origin for browser form posts", tt.method, policy)
+		}
 		body := w.Body.String()
 		for _, snippet := range []string{`id="invite-background"`, `method="post" action="/login"`, `name="invite"`} {
 			if !strings.Contains(body, snippet) {
