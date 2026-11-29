@@ -174,7 +174,13 @@ In the signed-in Moth browser, open `/cases/demo-fowler`, confirm the **Demo dat
 sprite exec -s moth-mock -- sprite-env services restart moth
 ```
 
-Repeat the health check, open the case again in the signed-in browser, and compare the saved photo checksum without reseeding. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard. Confirm the boot ID changed, Moth started automatically, and the checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
+Repeat the health check, open the case again in the signed-in browser, and compare the saved photo checksum without reseeding. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard or run the command below. Confirm the boot ID changed, Moth started automatically, and the checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
+
+```bash
+sprite api -s moth-mock /v1/sprites/moth-mock/restart -- -fsS -X POST
+```
+
+On 2026-11-29, the Linux amd64 build from `e368369` ran on `moth-mock` with `MOTH_MOCK=true` and `DATA_DIR=/home/sprite/moth-demo-data`. The anonymous external `/healthz` request returned `302` to Fly sign-in. The local `/healthz` returned `ok` before the restart, after the service restart, and after the VM restart. The VM boot ID changed from `904b50d6-aad1-49f6-be69-537100150403` to `79329b71-8e88-42ae-b9be-ca2ff4e5cb6a`, and Moth started automatically. At each stage, an authenticated HTTP request opened `demo-fowler` and downloaded its original photo. The case JSON and photo checksums matched across all three checks without reseeding. The photo SHA-256 was `929f5b258746200163719f43ce9474f3e2f64d78510ab5303d985ba711019274`.
 
 To roll back a first deployment with no previous release, run `sprite exec -s moth-mock -- sprite-env services delete moth`. This removes the HTTP service definition and preserves the demo data. To redeploy, register the service again.
 
