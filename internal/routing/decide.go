@@ -191,50 +191,36 @@ func Decide(lon, lat float64, poleTag string, ev Evidence) Decision {
 	d := Decision{InCity: ev.InCity, OnFDOT: ev.OnFDOT, Notes: append([]string{}, ev.Notes...)}
 
 	if hit, ok := exactTECO(tag, ev.TECO); ok {
-		return finishInventory(d, AgencyTECO, safePole(AgencyTECO, hit), hit, "The pole tag matches TECO legacy grid %s (%s).")
+		return finishTECOInventory(d, hit)
 	}
 	if hit, ok := exactCity(tag, ev.City); ok {
-		agency, pole := classifyCity(hit)
-		return finishInventory(d, agency, pole, hit, "The pole tag matches City pole %s, maintained by %s.")
+		return finishCityInventory(d, hit)
 	}
 
-	type cand struct {
-		dist   float64
-		agency string
-		pole   string
-		hit    Hit
+	type candidate struct {
+		hit  Hit
+		city bool
 	}
-	var best *cand
-	consider := func(c cand) {
-		if c.dist > invRadius {
+	var best *candidate
+	consider := func(hit Hit, city bool) {
+		if hit.Exact || hit.DistanceM > invRadius {
 			return
 		}
-		if best == nil || c.dist < best.dist {
-			best = &c
+		if best == nil || hit.DistanceM < best.hit.DistanceM {
+			best = &candidate{hit: hit, city: city}
 		}
 	}
 	for _, hit := range ev.TECO {
-		if hit.Exact {
-			continue
-		}
-		consider(cand{hit.DistanceM, AgencyTECO, safePole(AgencyTECO, hit), hit})
+		consider(hit, false)
 	}
 	for _, hit := range ev.City {
-		if hit.Exact {
-			continue
-		}
-		agency, pole := classifyCity(hit)
-		consider(cand{hit.DistanceM, agency, pole, hit})
+		consider(hit, true)
 	}
 	if best != nil {
-		msg := "Nearest inventory match is %s at %.0f m."
-		if best.agency == AgencyTampa {
-			msg = "Nearest inventory match is City pole %s, %.0f m away, maintained by " + orDash(best.hit.MaintainedBy) + "."
-			d = finishInventory(d, best.agency, best.pole, best.hit, msg)
-			return d
+		if best.city {
+			return finishCityInventory(d, best.hit)
 		}
-		d = finishInventory(d, best.agency, best.pole, best.hit, "Nearest TECO streetlight is legacy grid %s, %.0f m away.")
-		return d
+		return finishTECOInventory(d, best.hit)
 	}
 
 	return finishRoad(d, ev)
@@ -264,16 +250,29 @@ func exactCity(tag string, hits []Hit) (Hit, bool) {
 	return Hit{}, false
 }
 
-func classifyCity(h Hit) (agency, pole string) {
-	if maintainedByTECO(h.MaintainedBy) {
-		grid := NormalizeTag(h.LegacyGrid)
-		if IsTECOGrid(grid) {
-			return AgencyTECO, grid
-		}
-		// A City POLEID is never a TECO grid number, even if TECO maintains the lamp.
-		return AgencyTECO, ""
+// finishCityInventory uses the maintainer to choose the form and the legacy
+// grid only to identify the pole on that form.
+func finishCityInventory(d Decision, h Hit) Decision {
+	agency, pole := AgencyTampa, h.ID
+	reason := fmt.Sprintf("The pole tag matches City inventory pole %s, maintained by %s.", orDash(h.ID), orDash(h.MaintainedBy))
+	if !h.Exact {
+		reason = fmt.Sprintf("The nearest inventory match is City pole %s, %.0f m away, maintained by %s.", orDash(h.ID), h.DistanceM, orDash(h.MaintainedBy))
 	}
-	return AgencyTampa, h.ID
+
+	if maintainedByTECO(h.MaintainedBy) {
+		agency = AgencyTECO
+		pole = NormalizeTag(h.LegacyGrid)
+		if IsTECOGrid(pole) {
+			reason += fmt.Sprintf(" The City inventory lists TECO legacy grid %s.", pole)
+		} else {
+			pole = ""
+			reason += " The City inventory has no usable TECO legacy grid for this pole."
+		}
+	} else if h.Location == "" && h.ID != "" {
+		h.Location = "City pole " + h.ID
+	}
+
+	return finishInventory(d, agency, pole, h, reason)
 }
 
 func maintainedByTECO(s string) bool {
@@ -281,20 +280,29 @@ func maintainedByTECO(s string) bool {
 	return strings.Contains(s, "teco") || strings.Contains(s, "tampa electric")
 }
 
-func safePole(agency string, h Hit) string {
-	if agency == AgencyTECO {
-		if IsCityPoleID(h.ID) {
-			return ""
-		}
-		return h.ID
+// finishTECOInventory attributes the match to the TECO layer itself.
+func finishTECOInventory(d Decision, h Hit) Decision {
+	pole := h.ID
+	if IsCityPoleID(pole) {
+		pole = ""
 	}
-	return h.ID
+
+	loc := h.Location
+	if loc == "" {
+		loc = "the reported coordinates"
+	}
+	reason := fmt.Sprintf("The pole tag matches TECO legacy grid %s (%s).", orDash(pole), loc)
+	if !h.Exact {
+		reason = fmt.Sprintf("Nearest TECO streetlight is legacy grid %s, %.0f m away", orDash(pole), h.DistanceM)
+		if h.Location != "" {
+			reason += ", recorded at " + h.Location
+		}
+		reason += "."
+	}
+	return finishInventory(d, AgencyTECO, pole, h, reason)
 }
 
-func finishInventory(d Decision, agency, pole string, h Hit, reasonFmt string) Decision {
-	if h.Location == "" && h.ID != "" && agency == AgencyTampa {
-		h.Location = "City pole " + h.ID
-	}
+func finishInventory(d Decision, agency, pole string, h Hit, reason string) Decision {
 	d.Agency = agency
 	d.PoleID = pole
 	d.Location = h.Location
@@ -302,23 +310,7 @@ func finishInventory(d Decision, agency, pole string, h Hit, reasonFmt string) D
 	d.MaintainedBy = h.MaintainedBy
 	d.OwnedBy = h.OwnedBy
 	d.DistanceM = h.DistanceM
-	loc := h.Location
-	if loc == "" {
-		loc = "the reported coordinates"
-	}
-	if agency == AgencyTampa {
-		d.Reason = fmt.Sprintf(reasonFmt, orDash(h.ID), h.DistanceM)
-		if !strings.Contains(reasonFmt, "%.0f") {
-			d.Reason = fmt.Sprintf("The pole tag matches City pole %s, maintained by %s.", orDash(h.ID), orDash(h.MaintainedBy))
-		}
-	} else if strings.Contains(reasonFmt, "%.0f") {
-		d.Reason = fmt.Sprintf(reasonFmt, orDash(pole), h.DistanceM)
-		if h.Location != "" {
-			d.Reason = strings.TrimRight(d.Reason, ".") + fmt.Sprintf(", recorded at %s.", h.Location)
-		}
-	} else {
-		d.Reason = fmt.Sprintf("The pole tag matches TECO legacy grid %s (%s).", orDash(pole), loc)
-	}
+	d.Reason = reason
 	if agency == AgencyTECO && pole == "" && IsCityPoleID(h.ID) {
 		d.Notes = append(d.Notes, "City pole tag "+h.ID+" was not copied onto the TECO form.")
 	}

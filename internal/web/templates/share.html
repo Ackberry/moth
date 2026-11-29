@@ -1,0 +1,95 @@
+{{define "shares"}}
+{{template "start" .}}
+<p><a href="/cases/{{.CaseID}}">Back to case</a></p>
+<section class="card">
+  <h1>Share case</h1>
+  {{if .NewLink}}
+  <p>Copy this link now. It expires in 14 days. Anyone with the link can view the shared case.</p>
+  <label>Share link <input value="{{.NewLink}}" readonly></label>
+  {{end}}
+  <form method="post" action="/cases/{{.CaseID}}/shares/preview">
+    <label>Label (optional) <input name="label" maxlength="120"></label>
+    <label><input type="checkbox" name="reporter_email" value="yes"> Include the reporter email</label>
+    <label><input type="checkbox" name="email_excerpts" value="yes"> Include saved agency email excerpts</label>
+    <button type="submit">Preview share</button>
+  </form>
+</section>
+{{if .Links}}
+<section class="card">
+  <h2>Share links</h2>
+  <ul>
+  {{range .Links}}
+    <li>
+      {{fallback .Label "Unlabeled link"}}
+      {{if .Revoked}} · Revoked
+      {{else if not ($.Now.Before .Expires)}} · Expired
+      {{else}}
+        · Expires {{when .Expires}}
+        <form method="post" action="/cases/{{.CaseID}}/shares/{{.ID}}/revoke">
+          <button type="submit">Revoke</button>
+        </form>
+      {{end}}
+    </li>
+  {{end}}
+  </ul>
+</section>
+{{end}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "sharePreview"}}
+{{template "start" .}}
+<p><a href="/cases/{{.CaseID}}/shares">Back to share options</a></p>
+<section class="card">
+  <h1>Preview share</h1>
+  <p>Review the text and photos below. The link will show the latest case information, including future photos and any future email excerpts you choose to include.</p>
+  <form method="post" action="/cases/{{.CaseID}}/shares">
+    <input type="hidden" name="label" value="{{.Label}}">
+    {{if .Options.ReporterEmail}}<input type="hidden" name="reporter_email" value="yes">{{end}}
+    {{if .Options.EmailExcerpts}}<input type="hidden" name="email_excerpts" value="yes">{{end}}
+    <button type="submit">Create link</button>
+  </form>
+</section>
+{{template "sharedCase" .View}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "shared"}}
+{{template "start" .}}
+{{template "sharedCase" .}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "sharedCase"}}
+<article class="case">
+  <h1>Streetlight report</h1>
+  <dl class="facts">
+    <div><dt>Status</dt><dd>{{status .Status}}</dd></div>
+    <div><dt>Routed to</dt><dd>{{agency .Agency}}</dd></div>
+    {{if .Pole}}<div><dt>Pole</dt><dd>{{.Pole}}</dd></div>{{end}}
+    {{if .Location}}<div><dt>Location</dt><dd>{{.Location}}</dd></div>{{end}}
+    {{if .ReporterEmail}}<div><dt>Reporter email</dt><dd>{{.ReporterEmail}}</dd></div>{{end}}
+  </dl>
+  {{if or .Before .After}}
+  <div class="photos">
+    {{if .Before}}<figure><img src="{{.Before}}" alt="Original streetlight photo"><figcaption>Before</figcaption></figure>{{end}}
+    {{if .After}}<figure><img src="{{.After}}" alt="Follow-up streetlight photo"><figcaption>After</figcaption></figure>{{end}}
+  </div>
+  {{end}}
+  {{if .Events}}
+  <h2>Timeline</h2>
+  <ol class="timeline">
+    {{range .Events}}
+    <li><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{when .At}}</time> · {{.Label}}
+        {{if .Excerpt}}<p>{{.Excerpt}}</p>{{end}}</li>
+    {{end}}
+  </ol>
+  {{end}}
+</article>
+{{end}}

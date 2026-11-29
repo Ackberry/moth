@@ -45,9 +45,11 @@ type Input struct {
 // Build writes the form fields and the wording. A City POLEID is never placed in the TECO pole field.
 func Build(in Input) Packet {
 	d := in.Decision
-	if d.Agency == routing.AgencyTECO && routing.IsCityPoleID(d.PoleID) {
-		d.Notes = append(d.Notes, "Removed city pole tag "+d.PoleID+" from the TECO pole field.")
-		d.PoleID = ""
+	if d.Agency == routing.AgencyTECO {
+		d.PoleID = routing.NormalizeTag(d.PoleID)
+		if !routing.IsTECOGrid(d.PoleID) {
+			d.PoleID = ""
+		}
 	}
 	p := Packet{
 		Agency:      d.Agency,
@@ -56,15 +58,16 @@ func Build(in Input) Packet {
 	}
 	where := locationLine(d, in.Lat, in.Lon)
 	pole := strings.TrimSpace(d.PoleID)
-	hasPole := pole != ""
 
 	switch d.Agency {
 	case routing.AgencyTECO:
 		p.FormName = "TECO streetlight outage"
 		p.FormURL = tecoForm
 		yesNo := "No"
-		if hasPole {
+		if pole != "" {
 			yesNo = "Yes"
+		} else {
+			p.Caution += " Leave the TECO pole-number box empty. Use the location field to identify the light."
 		}
 		p.Fields = []Field{
 			{"First name", "Moth"},
@@ -78,16 +81,13 @@ func Build(in Input) Packet {
 			{"Problem", "Light stays off"},
 			{"Problem explanation", wording(in, d, where)},
 			{"Identification number listed on the pole", yesNo},
-			{"Pole ID", poleOrBlank(pole)},
+			{"Pole ID", pole},
 			{"Location if there is no pole number", where},
 			{"Address", d.Location},
 			{"City", "Tampa"},
 			{"State", "FL"},
 			{"Zip", "Fill from the map if the form insists on one."},
 			{"Access", "There are no obstructions that will prevent Tampa Electric from accessing the light"},
-		}
-		if !hasPole {
-			p.Caution += " Leave the TECO pole-number box empty. Do not type a City pole tag such as FW56 into that box."
 		}
 	case routing.AgencyTampa:
 		p.FormName = "Street Light Out in City Limits"

@@ -10,17 +10,26 @@ Go 1.22 or newer. No database and no API keys are required.
 
 ```bash
 cp .env.example .env
+go run ./cmd/moth owner invite
 go run ./cmd/moth
 ```
 
-Open http://127.0.0.1:8080. With `JEV_BASE_URL` and `OLLAMA_BASE_URL` empty, `MOTH_MOCK` stays true: pole-tag reading, the fixed/not-fixed call, and email drafts run in-process. Routing still calls the public ArcGIS layers.
+Open http://127.0.0.1:8080 and enter the invitation code printed by the CLI. With `JEV_BASE_URL` and `OLLAMA_BASE_URL` empty, `MOTH_MOCK` stays true: pole-tag reading, the fixed/not-fixed call, and email drafts run in-process. Routing still calls the public ArcGIS layers.
 
 ```bash
 go test ./...
 go build -o moth ./cmd/moth
 ```
 
-Cases and photos live under `DATA_DIR` (default `./data`). That directory is the persistent disk when you run this on a Sprite.
+Cases, photos, owner credentials, and share records live under `DATA_DIR` (default `./data`). That directory is the persistent disk when you run this on a Sprite.
+
+## Case access
+
+Moth has one owner. The owner can open reports, see existing cases, and update them. Run `moth owner invite` with the same `DATA_DIR` as the server. The code works once within seven days, and signing in starts a 30-day browser session. Run `moth owner revoke-all` to invalidate all outstanding owner invitations and sessions.
+
+To give a reviewer access, open a case and choose **Share**. Preview the selected fields, create a link, and copy it when Moth displays it. Anyone with the link can view the case and its shared photos for up to 14 days. The owner can revoke the link from the same case. Reviewer access survives owner sign-out and is controlled through the case’s share settings.
+
+A shared case shows the routing decision, status timeline, and before-and-after photos. Reporter email and saved agency email excerpts are separate opt-ins. Review the photos for visible personal details. Moth strips embedded metadata from shared copies. The page reflects later updates to the case. Successful page views are recorded as UTC timestamps in the corresponding `DATA_DIR/shares/*.views` file.
 
 ### Try the three sample points
 
@@ -39,9 +48,9 @@ go run ./cmd/moth seed
 go run ./cmd/moth demo-mail -case demo-fowler
 ```
 
-`seed` writes three cases labeled **Demo data**. `demo-fowler` is already several days old, so `POST /tick` will draft a follow-up for it. The case page also has **Simulate a closed email** while `MOTH_DEMO=true`. That only writes into the local case. It does not contact an agency.
+`seed` writes three cases labeled **Demo data**. `demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
 
-Set `MOTH_DEMO=false` before you point a public URL at this process if you do not want that button.
+The submission demo is a [simulated walkthrough](DEMO.md). A public interactive demo is tracked in [#13](https://github.com/Ackberry/moth/issues/13).
 
 ## How a case moves
 
@@ -61,13 +70,13 @@ Search radius defaults to 40 meters (`INVENTORY_RADIUS_M`, `ROAD_RADIUS_M`).
 
 1. A 6 or 10 digit tag is a TECO `Legacy_Grid_Number`. Anything with a letter, such as `FW56`, is a City `POLEID` and is not put in a TECO `where` clause.
 2. Otherwise the nearest pole in either inventory wins.
-3. A City pole whose `MAINTAINEDBY` says TECO is routed to TECO only with a numeric legacy grid. The City tag stays off the TECO form.
+3. If the matched City inventory record names Tampa Electric in `MAINTAINEDBY`, route the report to TECO. A valid 6- or 10-digit `LEGACYGRID` supplies the TECO pole number. If the grid is missing or invalid, the packet answers `No` to the pole-identification question, leaves the pole-number field empty, and provides the available location or pinned coordinates.
 4. If neither inventory hits, the Hillsborough roadway layer field `authrty` decides: `H` county, `S` FDOT, `C` city, `X` private. A private driveway that meets a public road at the same point loses to the public road. City limits and FDOT RCI are checked as well and recorded on the case. They do not override a county road inside the city.
 
 Layers:
 
 - TECO, TrafficManagementViewer layer 21: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/TrafficManagementViewer/MapServer/21` (`Legacy_Grid_Number`)
-- City: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/StreetLightsCOT/FeatureServer/0` (`POLEID`, `MAINTAINEDBY`)
+- City: `https://arcgis.tampagov.net/arcgis/rest/services/Transportation/StreetLightsCOT/FeatureServer/0` (`POLEID`, `MAINTAINEDBY`, `LEGACYGRID`)
 - Roads: `https://gisdextweb1.hillsboroughcounty.org/arcgis/rest/services/Hosted/Roads_and_Transportation/FeatureServer/1/query` (`authrty`)
 - City limits: `https://arcgis.tampagov.net/arcgis/rest/services/AdministrativeArea/TampaBoundary/FeatureServer/0/query`
 - FDOT RCI layer 15: `https://gis.fdot.gov/arcgis/rest/services/RCI_Layers/FeatureServer/15/query` (sent with a browser User-Agent; the server answers 403 without one)
@@ -101,6 +110,7 @@ For the private mock deployment, create `/home/sprite/moth.env` with file mode `
 ```bash
 PORT=8080
 DATA_DIR=/home/sprite/moth-data
+MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
 MOTH_MOCK=true
 MOTH_DEMO=true
 MOTH_TICK_SECRET='<long random secret>'
@@ -117,21 +127,28 @@ sprite exec -s moth -- sprite-env services create moth \
 
 Open the URL from `sprite info -s moth` and sign in to Fly.io. An anonymous request should redirect to sign-in. [Sprite URL authentication](https://docs.fly.io/sprites/concepts/networking)
 
+Provision the Moth owner login from a trusted terminal and enter the printed code in the Moth sign-in page.
+
+```bash
+sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth owner invite'
+```
+
 ### Verify persistence and roll back a release
 
-Seed demo data, then verify the health endpoint, case, and photo inside the Sprite:
+Seed demo data and check the health endpoint inside the Sprite.
 
 ```bash
 sprite exec -s moth -- sh -ec 'set -a; . /home/sprite/moth.env; /home/sprite/moth seed'
-sprite exec -s moth -- bash -e -o pipefail -c '
-  curl -fsS http://127.0.0.1:8080/healthz
-  curl -fsS http://127.0.0.1:8080/cases/demo-fowler | grep "Demo data" >/dev/null
-  curl -fsS http://127.0.0.1:8080/cases/demo-fowler/photos/before | sha256sum
-'
+sprite exec -s moth -- curl -fsS http://127.0.0.1:8080/healthz
+```
+
+In the signed-in Moth browser, open `/cases/demo-fowler`, confirm the **Demo data** label, and save the original photo from `/cases/demo-fowler/photos/before`. Record its SHA-256 checksum, then restart the service.
+
+```bash
 sprite exec -s moth -- sprite-env services restart moth
 ```
 
-Repeat the HTTP checks after the service restart without reseeding and compare the photo checksum. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard. Confirm the boot ID changed, Moth started automatically, and the HTTP checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
+Repeat the health check, open the case again in the signed-in browser, and compare the saved photo checksum without reseeding. To verify a fresh VM boot, record `/proc/sys/kernel/random/boot_id` inside the Sprite, then restart the Sprite from the Fly.io dashboard. Confirm the boot ID changed, Moth started automatically, and the checks still pass with the same photo checksum. The `cold` status can also include suspended VMs that resume existing processes. [Fly.io lifecycle clarification](https://community.fly.io/t/when-is-a-sprite-actually-cold-reported-cold-sprite-woke-with-its-original-process-running/28288/4)
 
 Before an update, back up the working release files. To roll back, stage them next to the active files and rename them into place, then restart Moth and repeat the HTTP checks with the same `DATA_DIR`.
 
@@ -176,14 +193,14 @@ OLLAMA_BASE_URL='https://api.sprites.dev/v1/gateway/ollama/<connection_id>'
 OLLAMA_MODEL='<a model on your Ollama Cloud account>'
 ```
 
-The gateway adds provider API keys. Restart the service to load the updated configuration. Once [case access is protected](https://github.com/Ackberry/moth/issues/2), the URL can be opened for AgentMail and GitHub Actions.
+The gateway adds provider API keys. Restart the service to load the updated configuration. Verify Moth owner sign-in and sharing with a synthetic case before opening the URL for AgentMail and GitHub Actions.
 
 ```bash
 sprite config update -s moth --url-auth public
 sprite info -s moth
 ```
 
-Public means anyone with the URL can open the UI. Set `MOTH_TICK_SECRET`, turn webhook verification on, and set `MOTH_DEMO=false` before you do this. Docs: [Sprite networking](https://docs.fly.io/sprites/concepts/networking), [Services](https://docs.fly.io/sprites/concepts/services).
+In a signed-out browser, check that the homepage goes to Moth sign-in, the private case and photo URLs return 404, and the synthetic shared case and its shared photos open. Verify a signed webhook and authenticated tick on the deployed service. Keep share URLs out of any upstream request-path logs. [Sprite networking](https://docs.fly.io/sprites/concepts/networking) · [Services](https://docs.fly.io/sprites/concepts/services)
 
 ### Connectors
 
@@ -199,15 +216,27 @@ For a private model smoke test, set `MOTH_MOCK=false` and configure only the Jev
 
 A re-photo error or an unexpected Jev verdict leaves the case at its current status so the reporter can retry. A valid `fixed` or `not_fixed` verdict updates the case and records the confidence, with no minimum confidence threshold. An unreadable pole tag lets routing proceed using location.
 
-### AgentMail webhook
+### AgentMail setup and verification
 
-In the AgentMail console, add a webhook for `message.received` aimed at:
+Use a controlled inbox and synthetic cases for the first deployment. Verify the owner sign-in and private routes before making the Sprite URL reachable by AgentMail. If the Sprite URL requires a Fly token, signed deliveries will stop at the Fly proxy.
 
-```text
-https://<sprite-host>/webhook/agentmail
-```
+1. Open **Sprites → Connectors** in the Fly dashboard and add AgentMail using a key scoped to the controlled inbox with the `message_read` permission. Grant access to the `moth` Sprite by label or name prefix and verify the authorized Sprite list. Copy the exact gateway base URL from the connector detail page into `AGENTMAIL_BASE_URL`.
+2. Set `AGENTMAIL_INBOX_ID` to the controlled inbox ID and `MOTH_INBOX_EMAIL` to its address. Run a GET on `/v0/inboxes/{id}/threads?limit=1` from inside the Sprite or the connector’s Gateway Playground to verify access. Record the status code and discard the response body.
+3. In AgentMail, create an [inbox-scoped webhook](https://docs.agentmail.to/api-reference/inboxes/webhooks/create) for `message.received` at `https://<sprite-host>/webhook/agentmail`. Set `AGENTMAIL_WEBHOOK_SECRET` to the webhook’s signing secret and `AGENTMAIL_VERIFY=true` in the Sprite’s `/home/sprite/moth.env` (mode `600`). Keep the AgentMail API key in the connector.
+4. Restart the `moth` service and verify `/healthz`. An unsigned POST to `/webhook/agentmail` should return `401`. Moth checks the Svix headers over the raw request body and returns `503` when signature verification or its secret is missing.
 
-Copy the `whsec_...` signing secret into `AGENTMAIL_WEBHOOK_SECRET`. Moth checks `svix-id`, `svix-timestamp`, and `svix-signature` over the raw body when `AGENTMAIL_VERIFY` is true (the default once a secret is set).
+From a controlled sender, send these messages one at a time. Check the expected case status before sending the next message. Replace `<case-id>` with a synthetic case marked as submitted and start with its request number blank.
+
+| Subject or body | Expected result |
+| --- | --- |
+| We have received your report for case `<case-id>`. Request number TEST-10001. | The case is **Confirmed** and records `TEST-10001`. |
+| Status update for TEST-10001. A technician has been assigned. | The case is **In progress**. |
+| Request TEST-10001 is now closed. The repair is complete. | The case is **Awaiting re-photo** with an unsent re-photo draft. |
+| Status update for TEST-99999. A technician has been assigned. | No case changes. |
+
+After signed delivery, run an authenticated tick and compare the case timeline. Each email should still have one event. To check polling on its own, disable the test webhook, send a fresh update for a second synthetic case, and run another tick. Re-enable the webhook when finished. An inbox poll failure returns `500` and keeps the previous cursor so the next tick can retry. Keep only status codes, case states and event counts in verification notes.
+
+To roll back, disable the webhook in AgentMail, clear `AGENTMAIL_BASE_URL`, `AGENTMAIL_INBOX_ID`, and `AGENTMAIL_WEBHOOK_SECRET` in the Sprite environment, then restart Moth. Revoke the Sprite’s connector grant if it no longer needs AgentMail. Keep `DATA_DIR` and its `tick.json` cursor for a later retry with the same inbox.
 
 ### GitHub Actions cron
 
@@ -216,7 +245,7 @@ Copy the `whsec_...` signing secret into `AGENTMAIL_WEBHOOK_SECRET`. Moth checks
 - `MOTH_BASE_URL` — the Sprite URL, no trailing slash
 - `MOTH_TICK_SECRET` — the same value as on the Sprite
 
-The tick lists recent threads, matches them to cases, and saves a nudge draft on the case when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h).
+The endpoint is disabled until its secret is set. The tick reads individual messages from recent threads and shares message-ID deduplication with the webhook. It also saves a nudge draft when a submitted case has been quiet for `STALE_AFTER` (default 72h). Nudges are at least `NUDGE_EVERY` apart (default 24h).
 
 ## Configuration
 

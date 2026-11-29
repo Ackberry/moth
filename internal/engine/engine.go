@@ -11,7 +11,10 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"os"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ackberry/moth/internal/ai"
@@ -39,6 +42,10 @@ type Engine struct {
 	NudgeEvery           time.Duration
 	AllowVerdictOverride bool
 	Now                  func() time.Time
+
+	// Serialize read-modify-write operations so they cannot discard a saved email event.
+	caseMu sync.Mutex
+	pollMu sync.Mutex
 }
 
 func (e *Engine) now() time.Time {
@@ -160,6 +167,9 @@ func (e *Engine) OpenCase(ctx context.Context, in OpenInput) (*cases.Case, error
 
 // MarkSubmitted records that a person filed the packet and, if they have it, the agency's request number.
 func (e *Engine) MarkSubmitted(_ context.Context, id, requestNumber string) (*cases.Case, error) {
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	c, err := e.Store.Get(id)
 	if err != nil {
 		return nil, err
@@ -189,6 +199,9 @@ func (e *Engine) MarkSubmitted(_ context.Context, id, requestNumber string) (*ca
 
 // AddRephoto stores a follow-up photo and records a fixed or not-fixed verdict.
 func (e *Engine) AddRephoto(ctx context.Context, id string, photo []byte, override string) (*cases.Case, error) {
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	c, err := e.Store.Get(id)
 	if err != nil {
 		return nil, err
@@ -263,36 +276,72 @@ func (e *Engine) AddRephoto(ctx context.Context, id string, photo []byte, overri
 
 // Inbound is one email, from a webhook or from a poll.
 type Inbound struct {
-	Key     string
-	From    string
-	Subject string
-	Body    string
-	When    time.Time
+	Key           string
+	LegacyEventID string // Older webhooks saved the event ID as the message reference.
+	From          string
+	Subject       string
+	Body          string
+	When          time.Time
 }
 
 // Ingest matches a message to a case and moves the status. The case id is returned when something matched.
 func (e *Engine) Ingest(ctx context.Context, msg Inbound) (string, error) {
-	if strings.TrimSpace(msg.Subject+msg.Body) == "" {
-		return "", nil
+	id, _, err := e.ingest(ctx, msg)
+	return id, err
+}
+
+// ingest reports whether it added a new email event, for the poll's counts.
+func (e *Engine) ingest(ctx context.Context, msg Inbound) (string, bool, error) {
+	hasText := strings.TrimSpace(msg.Subject+msg.Body) != ""
+	if !hasText && msg.LegacyEventID == "" {
+		return "", false, nil
 	}
 	if msg.Key == "" {
 		sum := sha256.Sum256([]byte(msg.Subject + "\n" + msg.Body))
 		msg.Key = hex.EncodeToString(sum[:8])
 	}
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	list, err := e.Store.List()
 	if err != nil {
-		return "", err
+		return "", false, fmt.Errorf("load cases for inbound mail: %w", err)
+	}
+	// A replay can have different text, or case identifiers may have changed since delivery.
+	for _, c := range list {
+		if c.HasRef(msg.Key) {
+			return c.ID, false, nil
+		}
+	}
+	// A redelivery can upgrade an older event in place so polling can recognize it too.
+	if msg.LegacyEventID != "" {
+		for _, c := range list {
+			for i := range c.Events {
+				event := &c.Events[i]
+				if event.Kind == "email" && event.Ref == msg.LegacyEventID {
+					event.Ref = msg.Key
+					if err := e.Store.Put(c); err != nil {
+						return "", false, fmt.Errorf("save inbound message reference: %w", err)
+					}
+					return c.ID, false, nil
+				}
+			}
+		}
+	}
+	if !hasText {
+		return "", false, nil
 	}
 	c := matchCase(list, msg.Subject, msg.Body)
 	if c == nil {
-		return "", nil
-	}
-	if c.HasRef(msg.Key) {
-		return c.ID, nil
+		return "", false, nil
 	}
 	kind := mail.ClassifyKeywords(msg.Subject, msg.Body)
 	if kind == mail.KindOther && e.Decider != nil {
-		if got, derr := e.Decider.Classify(ctx, msg.Subject, msg.Body); derr == nil && got != "" && got != mail.KindOther {
+		got, err := e.Decider.Classify(ctx, msg.Subject, msg.Body)
+		if err != nil {
+			return "", false, errors.New("could not classify inbound mail")
+		}
+		if got != "" {
 			kind = got
 		}
 	}
@@ -343,11 +392,11 @@ func (e *Engine) Ingest(ctx context.Context, msg Inbound) (string, error) {
 		}
 		detail += clip(msg.Body, 500)
 	}
-	c.Events = append(c.Events, cases.Event{At: now, Kind: "email", Summary: summary, Detail: detail, Ref: msg.Key})
+	c.Events = append(c.Events, cases.Event{At: now, Kind: "email", Classification: kind, Summary: summary, Detail: detail, Ref: msg.Key})
 	if err := e.Store.Put(c); err != nil {
-		return "", err
+		return "", false, fmt.Errorf("save inbound case update: %w", err)
 	}
-	return c.ID, nil
+	return c.ID, true, nil
 }
 
 // TickResult is what a cron hit did.
@@ -361,53 +410,15 @@ type TickResult struct {
 // Tick polls the inbox and drafts nudges for stale cases.
 func (e *Engine) Tick(ctx context.Context) (TickResult, error) {
 	var res TickResult
+	var pollErr error
 	if e.Mail != nil && e.Mail.Configured() {
-		after := e.now().Add(-7 * 24 * time.Hour)
-		var state struct {
-			LastPoll time.Time `json:"last_poll"`
-		}
-		if err := e.Store.LoadState("tick.json", &state); err == nil && !state.LastPoll.IsZero() {
-			after = state.LastPoll.Add(-time.Minute)
-		}
-		threads, err := e.Mail.Recent(ctx, after)
-		if err != nil {
-			res.Notes = append(res.Notes, "inbox poll: "+err.Error())
-		} else {
-			res.Polled = len(threads)
-			for _, th := range threads {
-				subject, body, from := th.Subject, th.Preview, th.From
-				if th.ThreadID != "" && !strings.Contains(th.ThreadID, "=") {
-					s, b, f, terr := e.Mail.ThreadText(ctx, th.ThreadID)
-					if terr != nil {
-						res.Notes = append(res.Notes, "thread "+th.ThreadID+": "+terr.Error())
-					} else if strings.TrimSpace(b) != "" {
-						subject, body, from = s, b, firstNonEmpty(f, from)
-					}
-				}
-				sum := sha256.Sum256([]byte(th.ThreadID + "\n" + body))
-				id, ierr := e.Ingest(ctx, Inbound{
-					Key:     hex.EncodeToString(sum[:8]),
-					From:    from,
-					Subject: subject,
-					Body:    body,
-					When:    th.When,
-				})
-				if ierr != nil {
-					res.Notes = append(res.Notes, ierr.Error())
-					continue
-				}
-				if id != "" {
-					res.Ingested++
-				}
-			}
-		}
-		state.LastPoll = e.now()
-		if err := e.Store.SaveState("tick.json", state); err != nil {
-			res.Notes = append(res.Notes, "tick cursor: "+err.Error())
-		}
+		pollErr = e.pollInbox(ctx, &res)
 	} else {
 		res.Notes = append(res.Notes, "AgentMail is not configured; inbox poll skipped.")
 	}
+
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
 
 	list, err := e.Store.List()
 	if err != nil {
@@ -444,7 +455,64 @@ func (e *Engine) Tick(ctx context.Context) (TickResult, error) {
 		}
 		res.Nudged++
 	}
-	return res, nil
+	return res, pollErr
+}
+
+const tickStateFile = "tick.json"
+
+type tickState struct {
+	LastPoll time.Time `json:"last_poll"`
+}
+
+// pollInbox serializes cursor updates and only advances past a complete poll.
+func (e *Engine) pollInbox(ctx context.Context, res *TickResult) error {
+	e.pollMu.Lock()
+	defer e.pollMu.Unlock()
+
+	started := e.now()
+	var state tickState
+	err := e.Store.LoadState(tickStateFile, &state)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not read inbox poll cursor")
+	}
+	if state.LastPoll.IsZero() {
+		// Persist the first lookback so a retry cannot lose mail at its old edge.
+		state.LastPoll = started.Add(-7 * 24 * time.Hour)
+		if err := e.Store.SaveState(tickStateFile, state); err != nil {
+			return errors.New("could not initialize inbox poll cursor")
+		}
+	}
+	messages, err := e.Mail.RecentMessages(ctx, state.LastPoll.Add(-time.Minute))
+	if err != nil {
+		return fmt.Errorf("poll inbox: %w", err)
+	}
+	res.Polled = len(messages)
+	// A confirmation can establish the request number used by later replies.
+	slices.SortStableFunc(messages, func(a, b mail.Message) int {
+		return a.Timestamp.Compare(b.Timestamp)
+	})
+	for _, msg := range messages {
+		if strings.TrimSpace(msg.ID) == "" {
+			return errors.New("inbox poll returned a message without an ID")
+		}
+		_, applied, err := e.ingest(ctx, Inbound{
+			Key: msg.ID, From: msg.From, Subject: msg.Subject, Body: msg.Body(), When: msg.Timestamp,
+		})
+		if err != nil {
+			return fmt.Errorf("process polled message: %w", err)
+		}
+		if applied {
+			res.Ingested++
+		}
+	}
+	if started.After(state.LastPoll) {
+		// Messages arriving during the scan may only be visible on the next poll.
+		state.LastPoll = started
+		if err := e.Store.SaveState(tickStateFile, state); err != nil {
+			return errors.New("could not advance inbox poll cursor")
+		}
+	}
+	return nil
 }
 
 // SimulateClosed builds a local "the agency closed this" message and ingests it.
@@ -468,6 +536,9 @@ func (e *Engine) SimulateClosed(ctx context.Context, id string) (string, error) 
 
 // Seed writes three labeled demo cases. Existing ids are left alone.
 func (e *Engine) Seed(ctx context.Context) ([]string, error) {
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	photo, err := tinyJPEG()
 	if err != nil {
 		return nil, err
@@ -649,15 +720,6 @@ func clip(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 func newID() (string, error) {

@@ -56,18 +56,22 @@ func (s *Store) Put(c *cases.Case) error {
 	if err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(c, "", "  ")
+	return s.writeJSON(p, c)
+}
+
+// writeJSON keeps the last readable version if a write fails or the service restarts.
+func (s *Store) writeJSON(path string, v any) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	raw = append(raw, '\n')
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	return os.Rename(tmp, path)
 }
 
 // Get loads one case.
@@ -201,9 +205,5 @@ func (s *Store) SaveState(name string, v any) error {
 	if strings.Contains(name, "/") || strings.Contains(name, "..") {
 		return errors.New("invalid state name")
 	}
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(s.dir, name), append(raw, '\n'), 0o644)
+	return s.writeJSON(filepath.Join(s.dir, name), v)
 }
