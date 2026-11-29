@@ -99,6 +99,7 @@ func serve(cfg config.Config) error {
 		Inbox:         cfg.InboxEmail,
 		Verify:        cfg.VerifyWebhook,
 		WebhookSecret: cfg.WebhookSecret,
+		WebhookInbox:  cfg.AgentMailInboxID,
 		TickSecret:    cfg.TickSecret,
 		PublicURL:     cfg.PublicURL,
 	}

@@ -202,7 +202,7 @@ MOTH_PUBLIC_URL='https://<the-url-from-sprite-info>'
 MOTH_MOCK=false
 MOTH_DEMO=false
 MOTH_TICK_SECRET='<long random string>'
-AGENTMAIL_BASE_URL='https://api.sprites.dev/v1/gateway/<agentmail_connection_id>'
+AGENTMAIL_BASE_URL='https://api.sprites.dev/v1/gateway/agentmail/<connection_id>'
 AGENTMAIL_INBOX_ID='<inbox id>'
 AGENTMAIL_WEBHOOK_SECRET=whsec_...
 AGENTMAIL_VERIFY=true
@@ -237,14 +237,20 @@ A re-photo error or an unexpected Jev verdict leaves the case at its current sta
 
 ### AgentMail setup and verification
 
-Use a controlled inbox and synthetic cases for the first deployment. Verify the owner sign-in and private routes before making the Sprite URL reachable by AgentMail. If the Sprite URL requires a Fly token, signed deliveries will stop at the Fly proxy.
+Use a controlled inbox and synthetic cases for the first deployment. Run these checks before enabling the scheduled tick so you can tell which updates came from webhook delivery. Compare the deployed binary’s `vcs.revision` with the release commit.
 
-1. Open **Sprites → Connectors** in the Fly dashboard and add AgentMail using a key scoped to the controlled inbox with the `message_read` permission. Grant access to the `moth` Sprite by label or name prefix and verify the authorized Sprite list. Copy the exact gateway base URL from the connector detail page into `AGENTMAIL_BASE_URL`.
-2. Set `AGENTMAIL_INBOX_ID` to the controlled inbox ID and `MOTH_INBOX_EMAIL` to its address. Run a GET on `/v0/inboxes/{id}/threads?limit=1` from inside the Sprite or the connector’s Gateway Playground to verify access. Record the status code and discard the response body.
+```bash
+sprite exec -s moth -- go version -m /home/sprite/moth
+```
+
+Verify owner sign-in and the private routes before making the Sprite URL reachable by AgentMail. If the URL requires Fly authentication, the proxy can intercept webhook requests before they reach Moth.
+
+1. Open **Sprites → Connectors** in the Fly dashboard and add AgentMail using a key scoped to the controlled inbox with the `message_read` permission. Grant access to the `moth` Sprite by label or name prefix and verify the authorized Sprite list. Copy the exact gateway base URL from the connector detail page into `AGENTMAIL_BASE_URL`. The [gateway list](https://docs.fly.io/sprites/concepts/connectors) from inside the Sprite should show AgentMail under `connections` after the grant.
+2. Set `AGENTMAIL_INBOX_ID` to the controlled inbox ID and `MOTH_INBOX_EMAIL` to its address. From inside the Sprite or in the connector’s Gateway Playground, confirm that `GET /v0/inboxes/{id}/threads?limit=1` returns `200`. Record only the status code.
 3. In AgentMail, create an [inbox-scoped webhook](https://docs.agentmail.to/api-reference/inboxes/webhooks/create) for `message.received` at `https://<sprite-host>/webhook/agentmail`. Set `AGENTMAIL_WEBHOOK_SECRET` to the webhook’s signing secret and `AGENTMAIL_VERIFY=true` in the Sprite’s `/home/sprite/moth.env` (mode `600`). Keep the AgentMail API key in the connector.
-4. Restart the `moth` service and verify `/healthz`. An unsigned POST to `/webhook/agentmail` should return `401`. Moth checks the Svix headers over the raw request body and returns `503` when signature verification or its secret is missing.
+4. Restart the `moth` service and verify `/healthz`. An unsigned POST to the public `/webhook/agentmail` route should return Moth’s `401` response with `signature rejected`. Moth checks the Svix headers over the raw request body and returns `503` when signature verification or its secret is missing. Signed events must carry the configured `AGENTMAIL_INBOX_ID` to update cases.
 
-From a controlled sender, send these messages one at a time. Check the expected case status before sending the next message. Replace `<case-id>` with a synthetic case marked as submitted and start with its request number blank.
+From a controlled sender, send these messages one at a time. Check for a `204` webhook response and the expected case state before sending the next message. Replace `<case-id>` with a synthetic case marked as submitted and start with its request number blank.
 
 | Subject or body | Expected result |
 | --- | --- |
@@ -253,7 +259,22 @@ From a controlled sender, send these messages one at a time. Check the expected 
 | Request TEST-10001 is now closed. The repair is complete. | The case is **Awaiting re-photo** with an unsent re-photo draft. |
 | Status update for TEST-99999. A technician has been assigned. | No case changes. |
 
-After signed delivery, run an authenticated tick and compare the case timeline. Each email should still have one event. To check polling on its own, disable the test webhook, send a fresh update for a second synthetic case, and run another tick. Re-enable the webhook when finished. An inbox poll failure returns `500` and keeps the previous cursor so the next tick can retry. Keep only status codes, case states and event counts in verification notes.
+Run a manual tick on the Sprite. The command reads the secret from `moth.env` and passes the authorization header to curl over stdin.
+
+```bash
+sprite exec -s moth -- sh -ec '
+  . /home/sprite/moth.env
+  printf "Authorization: Bearer %s\n" "${MOTH_TICK_SECRET:?}" |
+    curl --silent --show-error --fail-with-body --max-time 90 \
+      --request POST --header @- http://127.0.0.1:8080/tick
+'
+```
+
+- **Webhook and poll overlap.** Tick should return `200`, a positive `polled` count, and `ingested: 0`. The case should still have three email events and one unsent re-photo draft.
+- **Webhook redelivery.** If the webhook has a delivery replay option, replay the same closure event and check for another `204` with the same event and draft counts. The signed fixture covers redelivery locally. [AgentMail delivery and retries](https://docs.agentmail.to/webhooks-overview)
+- **Polling alone.** Disable the test webhook and send a fresh progress email referencing the request number of a second submitted synthetic case. Run a tick and check for `ingested: 1` and one new email event on that case. Re-enable the webhook when finished. A failed inbox poll returns `500` and keeps the previous cursor for the next tick.
+
+Keep only status codes, case states, and event counts in verification notes.
 
 To roll back, disable the webhook in AgentMail, clear `AGENTMAIL_BASE_URL`, `AGENTMAIL_INBOX_ID`, and `AGENTMAIL_WEBHOOK_SECRET` in the Sprite environment, then restart Moth. Revoke the Sprite’s connector grant if it no longer needs AgentMail. Keep `DATA_DIR` and its `tick.json` cursor for a later retry with the same inbox.
 

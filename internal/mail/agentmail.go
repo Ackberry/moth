@@ -16,6 +16,7 @@ import (
 // Message contains the AgentMail fields shared by webhook delivery and inbox reads.
 type Message struct {
 	ID            string    `json:"message_id"`
+	InboxID       string    `json:"inbox_id"`
 	Labels        []string  `json:"labels"`
 	From          string    `json:"from"`
 	Subject       string    `json:"subject"`
