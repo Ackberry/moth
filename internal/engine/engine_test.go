@@ -3,7 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,6 +53,161 @@ func TestClosedEmailMovesCaseToRephoto(t *testing.T) {
 		t.Fatalf("agency email = %q", got.AgencyEmail)
 	}
 	assertUnsentDraft(t, fake, got.Drafts, "rephoto", "neighbor@example.com")
+}
+
+func TestInboundMailUpdatesIntendedCase(t *testing.T) {
+	eng := testEngine(t)
+	ctx := context.Background()
+	target := &cases.Case{ID: "moth-target", Status: cases.StatusSubmitted, PoleID: "2714845261"}
+	other := &cases.Case{ID: "moth-other", Status: cases.StatusSubmitted, PoleID: "2714845262"}
+	for _, c := range []*cases.Case{target, other} {
+		if err := eng.Store.Put(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tt := range []struct {
+		key, subject, body, wantID string
+		wantStatus                 cases.Status
+		wantEvents                 int
+	}{
+		{"unmatched", "Request TECO-99999 is now closed", "The repair is complete.", "", cases.StatusSubmitted, 0},
+		{"receipt", "We have received your report", "Case moth-target. Request number TECO-10001.", target.ID, cases.StatusConfirmed, 1},
+		{"progress", "Status update for TECO-10001", "A technician has been assigned.", target.ID, cases.StatusInProgress, 2},
+		{"closure", "Request TECO-10001 is now closed", "The repair is complete.", target.ID, cases.StatusAwaitingPhoto, 3},
+	} {
+		t.Run(tt.key, func(t *testing.T) {
+			id, err := eng.Ingest(ctx, Inbound{Key: tt.key, Subject: tt.subject, Body: tt.body})
+			if err != nil || id != tt.wantID {
+				t.Fatalf("Ingest = %q, %v; want %q, nil", id, err, tt.wantID)
+			}
+			got, err := eng.Store.Get(target.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != tt.wantStatus || len(got.Events) != tt.wantEvents {
+				t.Fatalf("status = %q, events = %d; want %q, %d", got.Status, len(got.Events), tt.wantStatus, tt.wantEvents)
+			}
+			if tt.wantEvents == 0 && !reflect.DeepEqual(got, target) {
+				t.Fatal("unmatched email changed the target case")
+			}
+			if tt.wantEvents > 0 && got.RequestNumber != "TECO-10001" {
+				t.Fatalf("request number = %q", got.RequestNumber)
+			}
+			untouched, err := eng.Store.Get(other.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(untouched, other) {
+				t.Fatal("email changed the other case")
+			}
+		})
+	}
+}
+
+func TestInboundMailConcurrentDelivery(t *testing.T) {
+	eng := testEngine(t)
+	ctx := context.Background()
+	const id = "moth-target"
+	if err := eng.Store.Put(&cases.Case{ID: id, Status: cases.StatusSubmitted}); err != nil {
+		t.Fatal(err)
+	}
+
+	messages := []Inbound{
+		{Key: "progress-1", Subject: "Status update for " + id, Body: "A technician has been assigned."},
+		{Key: "progress-2", Subject: "Status update for " + id, Body: "A technician has been assigned."},
+		{Key: "closure", Subject: "Case " + id + " is now closed", Body: "The repair is complete."},
+	}
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < 10; i++ {
+		for _, msg := range messages {
+			wg.Add(1)
+			go func(msg Inbound) {
+				defer wg.Done()
+				<-start
+				if got, err := eng.Ingest(ctx, msg); err != nil || got != id {
+					t.Errorf("Ingest(%q) = %q, %v; want %q, nil", msg.Key, got, err, id)
+				}
+			}(msg)
+		}
+	}
+	close(start)
+	wg.Wait()
+
+	got, err := eng.Store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != cases.StatusAwaitingPhoto || len(got.Events) != len(messages) || len(got.Drafts) != 1 {
+		t.Fatalf("status = %q, events = %d, drafts = %d", got.Status, len(got.Events), len(got.Drafts))
+	}
+	for _, msg := range messages {
+		if !got.HasRef(msg.Key) {
+			t.Errorf("missing event for %q", msg.Key)
+		}
+	}
+}
+
+func TestInboundMailRetriesFailedSave(t *testing.T) {
+	eng := testEngine(t)
+	ctx := context.Background()
+	target := &cases.Case{ID: "moth-target", Status: cases.StatusSubmitted}
+	other := &cases.Case{ID: "moth-other", Status: cases.StatusSubmitted}
+	for _, c := range []*cases.Case{target, other} {
+		if err := eng.Store.Put(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Block the atomic write while leaving the existing case readable.
+	tmp := filepath.Join(eng.Store.Dir(), "cases", target.ID+".json.tmp")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	msg := Inbound{Key: "closure", Subject: "Case " + target.ID + " is now closed"}
+	if id, err := eng.Ingest(ctx, msg); id != "" || err == nil {
+		t.Fatalf("Ingest = %q, %v; want a save error", id, err)
+	}
+	got, err := eng.Store.Get(target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, target) {
+		t.Fatal("failed save changed the case")
+	}
+	if err := os.Remove(tmp); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := eng.Ingest(ctx, msg); id != target.ID || err != nil {
+		t.Fatalf("retry = %q, %v; want %q, nil", id, err, target.ID)
+	}
+
+	// Reopen the store to verify deduplication survives a restart, even if
+	// the replay text would now match a different case.
+	st, err := store.Open(eng.Store.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := &Engine{Store: st}
+	msg.Subject = "Case " + other.ID + " is now closed"
+	if id, err := restarted.Ingest(ctx, msg); id != target.ID || err != nil {
+		t.Fatalf("replay = %q, %v; want %q, nil", id, err, target.ID)
+	}
+	got, err = st.Get(other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, other) {
+		t.Fatal("replay changed the other case")
+	}
+	got, err = st.Get(target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != cases.StatusAwaitingPhoto || len(got.Events) != 1 || !got.HasRef(msg.Key) || len(got.Drafts) != 1 {
+		t.Fatalf("status = %q, events = %d, drafts = %d", got.Status, len(got.Events), len(got.Drafts))
+	}
 }
 
 func TestTickNudgesStaleCase(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ackberry/moth/internal/ai"
@@ -39,6 +40,9 @@ type Engine struct {
 	NudgeEvery           time.Duration
 	AllowVerdictOverride bool
 	Now                  func() time.Time
+
+	// Serialize read-modify-write operations so they cannot discard a saved email event.
+	caseMu sync.Mutex
 }
 
 func (e *Engine) now() time.Time {
@@ -160,6 +164,9 @@ func (e *Engine) OpenCase(ctx context.Context, in OpenInput) (*cases.Case, error
 
 // MarkSubmitted records that a person filed the packet and, if they have it, the agency's request number.
 func (e *Engine) MarkSubmitted(_ context.Context, id, requestNumber string) (*cases.Case, error) {
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	c, err := e.Store.Get(id)
 	if err != nil {
 		return nil, err
@@ -189,6 +196,9 @@ func (e *Engine) MarkSubmitted(_ context.Context, id, requestNumber string) (*ca
 
 // AddRephoto stores a follow-up photo and records a fixed or not-fixed verdict.
 func (e *Engine) AddRephoto(ctx context.Context, id string, photo []byte, override string) (*cases.Case, error) {
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	c, err := e.Store.Get(id)
 	if err != nil {
 		return nil, err
@@ -279,16 +289,22 @@ func (e *Engine) Ingest(ctx context.Context, msg Inbound) (string, error) {
 		sum := sha256.Sum256([]byte(msg.Subject + "\n" + msg.Body))
 		msg.Key = hex.EncodeToString(sum[:8])
 	}
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	list, err := e.Store.List()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("load cases for inbound mail: %w", err)
+	}
+	// A replay can have different text, or case identifiers may have changed since delivery.
+	for _, c := range list {
+		if c.HasRef(msg.Key) {
+			return c.ID, nil
+		}
 	}
 	c := matchCase(list, msg.Subject, msg.Body)
 	if c == nil {
 		return "", nil
-	}
-	if c.HasRef(msg.Key) {
-		return c.ID, nil
 	}
 	kind := mail.ClassifyKeywords(msg.Subject, msg.Body)
 	if kind == mail.KindOther && e.Decider != nil {
@@ -345,7 +361,7 @@ func (e *Engine) Ingest(ctx context.Context, msg Inbound) (string, error) {
 	}
 	c.Events = append(c.Events, cases.Event{At: now, Kind: "email", Classification: kind, Summary: summary, Detail: detail, Ref: msg.Key})
 	if err := e.Store.Put(c); err != nil {
-		return "", err
+		return "", fmt.Errorf("save inbound case update: %w", err)
 	}
 	return c.ID, nil
 }
@@ -409,6 +425,9 @@ func (e *Engine) Tick(ctx context.Context) (TickResult, error) {
 		res.Notes = append(res.Notes, "AgentMail is not configured; inbox poll skipped.")
 	}
 
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	list, err := e.Store.List()
 	if err != nil {
 		return res, err
@@ -468,6 +487,9 @@ func (e *Engine) SimulateClosed(ctx context.Context, id string) (string, error) 
 
 // Seed writes three labeled demo cases. Existing ids are left alone.
 func (e *Engine) Seed(ctx context.Context) ([]string, error) {
+	e.caseMu.Lock()
+	defer e.caseMu.Unlock()
+
 	photo, err := tinyJPEG()
 	if err != nil {
 		return nil, err
