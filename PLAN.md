@@ -107,6 +107,7 @@ cp .env.example .env
 go test ./...
 go run ./cmd/moth                 # http://127.0.0.1:8080
 MOTH_DEMO=true DATA_DIR=./demo-data go run ./cmd/moth seed
+MOTH_DEMO=true DATA_DIR=./demo-data go run ./cmd/moth serve
 MOTH_DEMO=true DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
 go build -o moth ./cmd/moth
 ```

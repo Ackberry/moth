@@ -58,11 +58,14 @@ The new-report form has buttons for these. They are real inventory points record
 ### Demo cases and a fake closed email
 
 ```bash
-MOTH_DEMO=true DATA_DIR=./demo-data go run ./cmd/moth seed
-MOTH_DEMO=true DATA_DIR=./demo-data go run ./cmd/moth demo-mail -case demo-fowler
+export MOTH_DEMO=true DATA_DIR=./demo-data
+go run ./cmd/moth seed
+go run ./cmd/moth owner invite
+go run ./cmd/moth serve
+go run ./cmd/moth demo-mail -case demo-fowler
 ```
 
-Both commands refuse to run unless `MOTH_DEMO=true`. `seed` writes three cases labeled **Demo data**. Use the same demo `DATA_DIR` for `moth owner invite` and `moth serve` to view them. Keep this directory separate from live cases. The seed command can create a demo case with the same pole number as an existing report. An agency reply that mentions only the pole could match the seeded case.
+`seed`, `demo-mail`, and `serve` on this directory all need `MOTH_DEMO=true`. Exporting both variables keeps every command on the same demo `DATA_DIR`; without the opt-in, `serve` refuses to start because the directory holds demo cases. `seed` writes three cases labeled **Demo data**. Keep this directory separate from live cases. The seed command can create a demo case with the same pole number as an existing report. An agency reply that mentions only the pole could match the seeded case.
 
 `demo-fowler` is already several days old, so an authenticated `POST /tick` will draft a follow-up for it. While `MOTH_DEMO=true`, a signed-in owner can choose **Simulate a closed email**. The action updates the local case and drafts any follow-up locally.
 
