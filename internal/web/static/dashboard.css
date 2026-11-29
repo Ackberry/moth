@@ -197,6 +197,9 @@
   border: 0;
 }
 
+/* Keep the live region mounted without reserving a second gap when it is empty. */
+#geo-status:empty { margin-top: -0.625rem; }
+
 .report-location legend {
   padding: 0;
   margin-bottom: 0.25rem;

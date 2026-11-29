@@ -1,38 +1,75 @@
 (function () {
-  var lat = document.getElementById("lat");
-  var lon = document.getElementById("lon");
-  var tag = document.getElementById("pole-tag");
-  var status = document.getElementById("geo-status");
-  var use = document.getElementById("use-location");
+  var report = document.getElementById("report-form");
+  if (report) setupReport(report);
 
-  function setStatus(text) {
-    if (status) status.textContent = text;
-  }
+  function setupReport(form) {
+    var lat = form.elements.lat;
+    var lon = form.elements.lon;
+    var tag = form.elements.pole_tag;
+    var status = document.getElementById("geo-status");
+    var use = document.getElementById("use-location");
+    var samples = document.getElementById("report-samples");
+    var submit = document.getElementById("submit-report");
+    var submitLabel = document.getElementById("submit-label");
+    var idleLabel = submitLabel.textContent;
+    var locationRequest = 0;
 
-  if (use && navigator.geolocation) {
-    use.addEventListener("click", function () {
-      setStatus("Asking the browser for this location…");
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        lat.value = pos.coords.latitude.toFixed(6);
-        lon.value = pos.coords.longitude.toFixed(6);
-        setStatus("Location filled in. You can edit it.");
-      }, function () {
-        setStatus("Location was blocked. Type the latitude and longitude.");
-      }, { enableHighAccuracy: true, timeout: 12000 });
+    function clearLocationRequest() {
+      locationRequest++;
+      use.disabled = false;
+      status.textContent = "";
+    }
+
+    if (navigator.geolocation) {
+      use.hidden = false;
+      use.addEventListener("click", function () {
+        var request = ++locationRequest;
+        use.disabled = true;
+        status.textContent = "Asking the browser for your location…";
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          if (request !== locationRequest) return;
+          use.disabled = false;
+          lat.value = pos.coords.latitude.toFixed(6);
+          lon.value = pos.coords.longitude.toFixed(6);
+          status.textContent = "Location filled in. You can edit the coordinates.";
+        }, function () {
+          if (request !== locationRequest) return;
+          use.disabled = false;
+          status.textContent = "Could not get your location. Enter coordinates or use a GPS-tagged JPEG.";
+        }, { enableHighAccuracy: true, timeout: 12000 });
+      });
+    }
+
+    lat.addEventListener("input", clearLocationRequest);
+    lon.addEventListener("input", clearLocationRequest);
+
+    samples.querySelectorAll("[data-lat]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        // A delayed geolocation result must not overwrite a sample or a manual edit.
+        clearLocationRequest();
+        lat.value = button.dataset.lat;
+        lon.value = button.dataset.lon;
+        tag.value = button.dataset.tag || "";
+        status.textContent = "Sample coordinates filled in.";
+      });
     });
-  } else if (use) {
-    use.hidden = true;
-    setStatus("This browser has no location API. Type the coordinates.");
-  }
+    samples.hidden = false;
 
-  document.querySelectorAll("[data-lat]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      if (lat) lat.value = btn.getAttribute("data-lat");
-      if (lon) lon.value = btn.getAttribute("data-lon");
-      if (tag) tag.value = btn.getAttribute("data-tag") || "";
-      setStatus("Sample coordinates filled in. Add a photo, then find the owner.");
+    form.addEventListener("submit", function (event) {
+      if (submit.disabled) {
+        event.preventDefault();
+        return;
+      }
+      submit.disabled = true;
+      submitLabel.textContent = "Checking inventories…";
     });
-  });
+
+    window.addEventListener("pageshow", function () {
+      clearLocationRequest();
+      submit.disabled = false;
+      submitLabel.textContent = idleLabel;
+    });
+  }
 
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -56,15 +93,4 @@
       }
     });
   });
-
-  var form = document.querySelector('form[action="/cases"]');
-  if (form) {
-    form.addEventListener("submit", function () {
-      var button = document.getElementById("submit-report");
-      if (button) {
-        button.disabled = true;
-        button.textContent = "Checking inventories…";
-      }
-    });
-  }
 })();

@@ -25,7 +25,7 @@
         <p>Add a photo and location to find the agency responsible.</p>
       </header>
       {{if .Error}}<p class="dashboard-error" role="alert">{{.Error}}</p>{{end}}
-      <form class="report-form" action="/cases" method="post" enctype="multipart/form-data">
+      <form class="report-form" id="report-form" action="/cases" method="post" enctype="multipart/form-data">
         <div class="report-upload">
           <label for="report-photo">Photo of the dark streetlight</label>
           <input id="report-photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-hint" required>
@@ -34,17 +34,17 @@
 
         <fieldset class="report-location">
           <legend>Location</legend>
-          <p id="geo-status" class="dashboard-hint" role="status">Enter coordinates or upload a JPEG with GPS data.</p>
+          <p id="geo-hint" class="dashboard-hint">Enter coordinates or upload a JPEG with GPS data.</p>
           <div class="report-fields">
             <label for="lat">Latitude
-              <input id="lat" name="lat" inputmode="decimal" placeholder="28.054591" autocomplete="off" aria-describedby="geo-status">
+              <input id="lat" name="lat" inputmode="decimal" placeholder="28.054591" autocomplete="off" aria-describedby="geo-hint">
             </label>
             <label for="lon">Longitude
-              <input id="lon" name="lon" inputmode="decimal" placeholder="-82.398268" autocomplete="off" aria-describedby="geo-status">
+              <input id="lon" name="lon" inputmode="decimal" placeholder="-82.398268" autocomplete="off" aria-describedby="geo-hint">
             </label>
           </div>
-          <button type="button" id="use-location" class="ghost">Use this location</button>
-          <details class="report-samples">
+          <button type="button" id="use-location" class="ghost" hidden>Use my location</button>
+          <details class="report-samples" id="report-samples" hidden>
             <summary>Use a sample location</summary>
             <div class="sample-points">
               <button type="button" class="ghost" data-lat="28.054591" data-lon="-82.398268" data-tag="">Fowler &amp; 51st, TECO</button>
@@ -52,6 +52,7 @@
               <button type="button" class="ghost" data-lat="28.06911" data-lon="-82.40776" data-tag="">Fletcher, county road</button>
             </div>
           </details>
+          <p id="geo-status" class="dashboard-hint" role="status"></p>
         </fieldset>
 
         <div class="report-fields report-details">
@@ -65,7 +66,7 @@
         </div>
 
         <div class="report-actions">
-          <button type="submit" id="submit-report">Find the owner <span aria-hidden="true">→</span></button>
+          <button type="submit" id="submit-report"><span id="submit-label">Find the owner</span> <span aria-hidden="true">→</span></button>
           <p class="dashboard-hint">You’ll get a report packet to review and submit to the agency.</p>
         </div>
       </form>
