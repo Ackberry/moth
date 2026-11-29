@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -92,6 +93,9 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	if err := checkProductionData(eng.Store, cfg.Demo); err != nil {
+		return err
+	}
 	s := &web.Server{
 		Engine:        eng,
 		Demo:          cfg.Demo,
@@ -122,7 +126,35 @@ func serve(cfg config.Config) error {
 	return srv.ListenAndServe()
 }
 
+// checkProductionData stops a production start on a data directory that still holds
+// seeded cases, so sample reports are never served next to real ones.
+func checkProductionData(st *store.Store, demo bool) error {
+	if demo {
+		return nil
+	}
+	list, err := st.List()
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, c := range list {
+		if c.Demo {
+			n++
+		}
+	}
+	if n > 0 {
+		return fmt.Errorf("DATA_DIR holds %d case(s) flagged demo; point DATA_DIR at a clean directory or set MOTH_DEMO=true", n)
+	}
+	return nil
+}
+
+// errDemoOnly keeps commands that write sample data off the production path.
+var errDemoOnly = errors.New("this command writes sample data and needs MOTH_DEMO=true")
+
 func seed(cfg config.Config) error {
+	if !cfg.Demo {
+		return errDemoOnly
+	}
 	eng, err := newEngine(cfg)
 	if err != nil {
 		return err
@@ -145,6 +177,9 @@ func demoMail(cfg config.Config, args []string) error {
 	}
 	if *id == "" {
 		return fmt.Errorf("demo-mail needs -case")
+	}
+	if !cfg.Demo {
+		return errDemoOnly
 	}
 	eng, err := newEngine(cfg)
 	if err != nil {
