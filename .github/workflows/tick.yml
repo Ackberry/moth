@@ -1,13 +1,10 @@
 name: Tick
 
-# Wakes Moth every 15 minutes to poll AgentMail and draft stale-case follow-ups.
+# Wakes Moth on demand to poll AgentMail and draft stale-case follow-ups.
 # Repository secrets:
 #   MOTH_BASE_URL     https://<sprite>.sprites.app   (no trailing slash)
 #   MOTH_TICK_SECRET  same value as MOTH_TICK_SECRET on the Sprite
 on:
-  schedule:
-    # Keep the 15-minute cadence away from GitHub's busiest scheduling times.
-    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 jobs:
