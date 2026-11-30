@@ -48,24 +48,21 @@ func TestLateLocationDoesNotOverwriteSubmitStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/fixture":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, geoFixture)
 		case "/hold":
-			// Keeps the submission in flight, like a slow Find the owner.
-			select {
-			case <-release:
-			case <-r.Context().Done():
-			}
+			// 204 leaves the submitted page in place, like a slow Find the owner.
+			// A response held open instead leaves the navigation pending, and
+			// Chrome can stop answering script calls on that page.
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			h.ServeHTTP(w, r)
 		}
 	}))
 	defer srv.Close()
-	defer close(release)
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", mode == "headless"))
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
