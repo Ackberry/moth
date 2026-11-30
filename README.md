@@ -96,11 +96,11 @@ go build -o moth ./cmd/moth
 
 Moth opens the TECO form in a separate window. Enter any details the terminal asks for in that window. If a CAPTCHA appears, complete it in the same tab and return to the terminal to confirm. Review and edit the form, press **Send** in the browser when ready, and then close the form tab. Return to the Moth case and use **I submitted this** to record the filing.
 
-The downloaded JSON contains the filing details, so keep it private. If the helper stops partway through, you can finish in the open tab using the copy-paste packet on the case page. Each packet value on the case page has its own **Copy** button for pasting field by field.
+The downloaded JSON contains the filing details, so keep it private. If the helper stops partway through, you can finish in the open tab using the copy-paste packet on the case page. Each packet value on the case page has its own **Copy** button for pasting field by field. TECO's form has its own pole-number box, which appears after you answer **Yes** to the pole-identification question, and the helper fills it. The **Problem explanation** value starts with `Pole ID (TECO legacy grid): NUMBER` and fits the box's 100-character limit, so the number is still there if you choose **Other** and paste the explanation. Only the location and reply details are shortened, never the pole ID.
 
 Tampa Connect, Hillsborough County, and FDOT use the copy-paste packet. The Tampa Connect adapter still needs to map the City service workflow, including any account step. The county adapter needs a verified report entry point and required fields. The FDOT adapter needs a verified District 7 filing path and required fields. Each adapter will need a fixture that exercises the reporter handoff.
 
-Run the browser tests against local fixtures with `MOTH_TEST_BROWSER=headless go test ./internal/forms`. Use `MOTH_TEST_BROWSER=headed` to run them in visible windows.
+Run the browser tests against local fixtures with `MOTH_TEST_BROWSER=headless go test ./internal/forms ./internal/web`. Use `MOTH_TEST_BROWSER=headed` to run them in visible windows. The `internal/web` tests cover the case page layout, the Copy buttons, and the **Find the owner** busy state, which the test server keeps on screen by answering the submit with 204 No Content, because live routing usually answers too quickly to see it.
 
 ## Routing
 

@@ -11,18 +11,29 @@ import (
 func TestTECOValuesFromNewPacket(t *testing.T) {
 	const location = "FOWLER AVE AND 51ST"
 	const where = location + " (28.054591, -82.398268)"
+	const noPole = "Light stays off at " + where + ". Reply to moth@example.com."
 	for _, tt := range []struct {
-		name      string
-		pole      string
-		wantPole  string
-		wantWhere string
+		name            string
+		pole            string
+		wantPole        string
+		wantWhere       string
+		wantExplanation string
 	}{
-		{name: "ten-digit grid", pole: "2714845261", wantPole: "2714845261"},
-		{name: "grid formatted with a dash", pole: "2714-845261", wantPole: "2714845261"},
-		{name: "six-digit grid with leading zero", pole: "001234", wantPole: "001234"},
-		{name: "no pole number", wantWhere: where},
-		{name: "city pole", pole: "FW56", wantWhere: where},
-		{name: "malformed grid", pole: "12345", wantWhere: where},
+		{
+			name: "ten-digit grid", pole: "2714845261", wantPole: "2714845261",
+			wantExplanation: "Pole ID (TECO legacy grid): 2714845261 — near " + location + ". Light stays off.",
+		},
+		{
+			name: "grid formatted with a dash", pole: "2714-845261", wantPole: "2714845261",
+			wantExplanation: "Pole ID (TECO legacy grid): 2714845261 — near " + location + ". Light stays off.",
+		},
+		{
+			name: "six-digit grid with leading zero", pole: "001234", wantPole: "001234",
+			wantExplanation: "Pole ID (TECO legacy grid): 001234 — near " + location + ". Light stays off.",
+		},
+		{name: "no pole number", wantWhere: where, wantExplanation: noPole},
+		{name: "city pole", pole: "FW56", wantWhere: where, wantExplanation: noPole},
+		{name: "malformed grid", pole: "12345", wantWhere: where, wantExplanation: noPole},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			p := Build(Input{
@@ -44,7 +55,7 @@ func TestTECOValuesFromNewPacket(t *testing.T) {
 				LightType:           "Streetlights (located on public roads)",
 				PaysForLight:        "No",
 				Problem:             "Light stays off",
-				Explanation:         p.Wording,
+				Explanation:         tt.wantExplanation,
 				PoleID:              tt.wantPole,
 				LocationWithoutPole: tt.wantWhere,
 				Address:             location,
@@ -167,5 +178,93 @@ func TestTECOValuesZipFromPacketWithoutZipField(t *testing.T) {
 	}
 	if got, ok := p.TECOValues(); !ok || got.Zip != "" || got.City != "Tampa" {
 		t.Fatalf("TECOValues() = (%+v, %t), want City only", got, ok)
+	}
+}
+
+func TestBuildTECOExplanation(t *testing.T) {
+	const inbox = "moth@example.com"
+	long := strings.Repeat("LONG STREET NAME ", 8)
+	for _, tt := range []struct {
+		name               string
+		pole, place, where string
+		want               string
+	}{
+		{
+			name: "pole, place and reply fit", pole: "2714845261", place: "FOWLER AV", where: "FOWLER AV (28.1, -82.4)",
+			want: "Pole ID (TECO legacy grid): 2714845261 — near FOWLER AV. Light stays off. Reply to moth@example.com.",
+		},
+		{
+			name: "reply dropped whole before the place", pole: "2714845261", place: "FOWLER AVE AND 51ST STREET",
+			want: "Pole ID (TECO legacy grid): 2714845261 — near FOWLER AVE AND 51ST STREET. Light stays off.",
+		},
+		{
+			name: "pole without a place", pole: "001234",
+			want: "Pole ID (TECO legacy grid): 001234. Light stays off. Reply to moth@example.com.",
+		},
+		{
+			name: "long place cut at a word, pole kept", pole: "2714845261", place: long,
+			want: "Pole ID (TECO legacy grid): 2714845261 — near LONG STREET NAME LONG STREET NAME LONG STREET NAME…",
+		},
+		{
+			name: "no pole uses the location line", where: "FOWLER AV (28.054591, -82.398268)",
+			want: "Light stays off at FOWLER AV (28.054591, -82.398268). Reply to moth@example.com.",
+		},
+		{
+			name: "no pole, long location cut", where: long,
+			want: "Light stays off at LONG STREET NAME LONG STREET NAME LONG STREET NAME LONG STREET NAME LONG STREET…",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := buildTECOExplanation(tt.pole, tt.place, tt.where, inbox)
+			if got != tt.want {
+				t.Errorf("buildTECOExplanation() =\n%q\nwant\n%q", got, tt.want)
+			}
+			if n := formLen(got); n > tecoExplanationMax {
+				t.Errorf("length %d exceeds TECO maxlength %d", n, tecoExplanationMax)
+			}
+			if tt.pole != "" && !strings.HasPrefix(got, tecoPolePrefix+tt.pole) {
+				t.Errorf("explanation does not start with the pole ID: %q", got)
+			}
+		})
+	}
+}
+
+func TestTruncateForm(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		in   string
+		max  int
+		want string
+	}{
+		{"fits", "Light stays off.", 16, "Light stays off."},
+		{"cut at a word", "Light stays off near here.", 16, "Light stays off…"},
+		{"trailing punctuation removed", "near A, B and C", 9, "near A…"},
+		{"no room", "Light", 1, ""},
+		{"astral runes count as two units", "😀😀😀 lamp", 6, "😀😀…"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := truncateForm(tt.in, tt.max)
+			if got != tt.want || formLen(got) > tt.max {
+				t.Errorf("truncateForm(%q, %d) = %q, want %q", tt.in, tt.max, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTECOPacketShowsTheExactExplanation(t *testing.T) {
+	p := Build(Input{
+		InboxEmail: "moth@example.com",
+		Decision:   routing.Decision{Agency: routing.AgencyTECO, PoleID: "2714845261", Location: "FOWLER AVE AND 51ST STREET"},
+	})
+	values, _ := p.TECOValues()
+	row := p.FieldValue("Problem explanation")
+	if row != values.Explanation {
+		t.Errorf("copy row %q differs from the value typed into the form %q", row, values.Explanation)
+	}
+	if !strings.Contains(p.Text(), "Problem explanation: "+row+"\n") {
+		t.Error("copy-paste text does not contain the explanation row")
+	}
+	if !strings.Contains(p.Caution, "enter the Pole ID in TECO's pole-number box") {
+		t.Errorf("caution does not point to TECO's pole-number box: %q", p.Caution)
 	}
 }

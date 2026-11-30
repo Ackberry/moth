@@ -66,7 +66,18 @@ button {
 button:hover { background: #ffc857; }
 button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
 button.ghost:hover { border-color: var(--amber); }
-.section-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+/* Heading and its action share one row on a common baseline. On narrow screens the
+   button keeps its own width and wraps under the heading only when the row is full. */
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 0.8rem;
+  margin-bottom: 0.6rem;
+}
+.section-head h2 { margin: 0; }
+.section-head button { flex: none; width: auto; padding: 0.3rem 0.85rem; font-size: 0.85rem; }
 .banner { padding: 0.7rem 0.85rem; border-radius: 10px; background: #2a2616; border: 1px solid var(--amber-2); }
 .banner.bad { background: #2a1c16; border-color: var(--bad); }
 .banner.good { background: #1a2618; border-color: var(--good); }
@@ -89,7 +100,6 @@ figcaption { color: var(--muted); font-size: 0.85rem; }
 .timeline p { margin: 0.2rem 0 0; white-space: pre-wrap; }
 .draft pre, .reason { white-space: pre-wrap; }
 .draft { margin-bottom: 0.7rem; padding: 0.8rem 1rem; }
-.section-head { justify-content: space-between; }
 footer { padding: 0 0 2rem; font-size: 0.9rem; }
 @media (max-width: 800px) {
   .photos, .facts div { grid-template-columns: 1fr; }
@@ -97,4 +107,4 @@ footer { padding: 0 0 2rem; font-size: 0.9rem; }
   h1 { font-size: 1.6rem; }
   button { width: 100%; }
 }
-.copy-field { margin-left: 0.4rem; padding: 0.1rem 0.55rem; font-size: 0.8rem; vertical-align: baseline; }
+.copy-field { width: auto; margin-left: 0.4rem; padding: 0.1rem 0.55rem; font-size: 0.8rem; vertical-align: baseline; }
