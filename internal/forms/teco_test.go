@@ -46,11 +46,15 @@ func TestTECOBrowserAdapter(t *testing.T) {
 		challenge    bool
 		inbox        string
 		packetZip    string
+		other        bool
 		wantPole     string
 		wantLocation string
 	}{
 		{name: "legacy grid", pole: "2714845261", inbox: inbox, wantPole: "2714845261"},
 		{name: "legacy grid with packet ZIP", pole: "2714845261", inbox: inbox, packetZip: zip, wantPole: "2714845261"},
+		// Choosing Other reveals TECO's 100-character explanation box. The packet
+		// explanation must fit it whole and still lead with the pole ID.
+		{name: "other problem with explanation", pole: "2714845261", inbox: inbox, other: true, wantPole: "2714845261"},
 		{name: "location and challenge", pole: "FW56", challenge: true, wantLocation: address + " (28.054591, -82.398268)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,6 +84,14 @@ func TestTECOBrowserAdapter(t *testing.T) {
 			values, ok := download.TECOValues()
 			if !ok {
 				t.Fatal("TECO packet was rejected")
+			}
+			problem, explanation := values.Problem, ""
+			if tt.other {
+				problem, explanation = tecoOtherIssue, values.Explanation
+				values.Problem = problem
+				if !strings.HasPrefix(explanation, "Pole ID (TECO legacy grid): "+tt.pole) {
+					t.Fatalf("explanation does not lead with the pole ID: %q", explanation)
+				}
 			}
 			var prompts []string
 			err := prepareTECO(s, values, func(ctx context.Context, message string) error {
@@ -143,8 +155,8 @@ func TestTECOBrowserAdapter(t *testing.T) {
 				"__field_13749": values.LightType,
 				"__field_13750": "No",
 				"__field_13751": "",
-				"__field_13753": "Light stays off",
-				"__field_13754": "",
+				"__field_13753": problem,
+				"__field_13754": explanation,
 				"__field_13756": poleAnswer,
 				"__field_13771": tt.wantPole,
 				"__field_13758": tt.wantLocation,

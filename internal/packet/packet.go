@@ -69,6 +69,7 @@ func Build(in Input) Packet {
 		yesNo := "No"
 		if pole != "" {
 			yesNo = "Yes"
+			p.Caution += " Answer Yes to the pole question, then enter the Pole ID in TECO's pole-number box."
 		} else {
 			p.Caution += " Leave the TECO pole-number box empty. Use the location field to identify the light."
 		}
@@ -83,7 +84,7 @@ func Build(in Input) Packet {
 			{tecoPaysForLight, "No"},
 			{"Account number", "Leave blank. This is a public streetlight, not a billed account."},
 			{tecoProblem, "Light stays off"},
-			{tecoExplanation, wording(in, d, where)},
+			{tecoExplanation, buildTECOExplanation(pole, strings.TrimSpace(d.Location), where, in.InboxEmail)},
 			{"Identification number listed on the pole", yesNo},
 			{"Pole ID", pole},
 			{"Location if there is no pole number", where},
